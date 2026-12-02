@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "koala": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.js"],
+      "env": {
+        "KOALA_BASE_URL": "${user_config.base_url}",
+        "KOALA_BOOK": "${user_config.book}"
+      }
+    }
+  }
+}

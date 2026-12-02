@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "koala-budget",
+  "version": "0.1.0",
+  "description": "Work in a Koala Budget book from Claude: import bank statements, manage accounts and payees, categorize the bank feed, read reports.",
+  "userConfig": {
+    "base_url": {
+      "title": "Koala Budget site",
+      "description": "The site to work in, e.g. http://localhost:8000 or your production URL",
+      "type": "string",
+      "default": "http://localhost:8000"
+    },
+    "book": {
+      "title": "Default book",
+      "description": "team_slug/book_slug of the book tools use when none is named (blank: your default book)",
+      "type": "string",
+      "default": ""
+    }
+  }
+}
