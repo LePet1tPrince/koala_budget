@@ -1,0 +1,14 @@
+{
+  "name": "koala-budget-local",
+  "owner": {
+    "name": "Koala Budget"
+  },
+  "description": "Local marketplace for the Koala Budget Claude Code plugin in this repository.",
+  "plugins": [
+    {
+      "name": "koala-budget",
+      "source": "./koala-mcp",
+      "description": "Koala Budget tools and skills for Claude Code (local MCP server over the Koala API)."
+    }
+  ]
+}

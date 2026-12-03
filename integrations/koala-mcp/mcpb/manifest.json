@@ -1,0 +1,146 @@
+{
+  "$schema": "https://raw.githubusercontent.com/anthropics/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json",
+  "manifest_version": "0.3",
+  "name": "koala-budget",
+  "display_name": "Koala Budget",
+  "version": "0.1.0",
+  "description": "Import bank statements, categorize the bank feed, match duplicate transfers, manage accounts and payees, and read reports in Koala Budget.",
+  "long_description": "Works in one Koala Budget book through its API, as you. Writes go through the same checks as the web app: closed periods and reconciled rows are refused.\n\n**Sign in first, once, in a terminal:** `node dist/server.js login` in `integrations/koala-mcp` (see its README). The extension reads the session token that command saves in `~/.config/koala-mcp/tokens.json`.\n\nPrompts (the + menu): **koala-import**, **koala-transfers**, **koala-categorize**, **koala-reports**. A CSV attached to the chat can be imported directly; an Excel file needs its path on this computer.",
+  "author": {
+    "name": "Koala Budget"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "KOALA_BASE_URL": "${user_config.base_url}",
+        "KOALA_BOOK": "${user_config.book}"
+      }
+    }
+  },
+  "user_config": {
+    "base_url": {
+      "type": "string",
+      "title": "Koala Budget site",
+      "description": "The address you open Koala Budget at, e.g. http://localhost:8000 for a local Docker setup.",
+      "default": "http://localhost:8000",
+      "required": true
+    },
+    "book": {
+      "type": "string",
+      "title": "Book",
+      "description": "team_slug/book_slug, as in the address /a/team_slug/book_slug/. Leave empty for your default book.",
+      "required": false
+    }
+  },
+  "tools": [
+    {
+      "name": "list_books",
+      "description": "List books"
+    },
+    {
+      "name": "list_feed_accounts",
+      "description": "List bank and card accounts"
+    },
+    {
+      "name": "inspect_bank_file",
+      "description": "Read a bank statement file"
+    },
+    {
+      "name": "preview_bank_import",
+      "description": "Preview a bank import"
+    },
+    {
+      "name": "import_bank_file",
+      "description": "Import a bank statement"
+    },
+    {
+      "name": "list_feed_transactions",
+      "description": "List bank feed transactions"
+    },
+    {
+      "name": "get_category_options",
+      "description": "Category options"
+    },
+    {
+      "name": "suggest_categories",
+      "description": "Suggest categories from history"
+    },
+    {
+      "name": "categorize",
+      "description": "Categorize feed rows"
+    },
+    {
+      "name": "edit_transactions",
+      "description": "Edit feed rows"
+    },
+    {
+      "name": "list_transfer_matches",
+      "description": "Find duplicate transfers"
+    },
+    {
+      "name": "match_transfers",
+      "description": "Match duplicate transfers"
+    },
+    {
+      "name": "dismiss_transfer_matches",
+      "description": "Dismiss transfer suggestions"
+    },
+    {
+      "name": "get_chart_of_accounts",
+      "description": "Chart of accounts"
+    },
+    {
+      "name": "create_account",
+      "description": "Create an account or category"
+    },
+    {
+      "name": "create_account_group",
+      "description": "Create an account group"
+    },
+    {
+      "name": "update_account",
+      "description": "Update an account"
+    },
+    {
+      "name": "list_payees",
+      "description": "List payees"
+    },
+    {
+      "name": "create_payee",
+      "description": "Create a payee"
+    },
+    {
+      "name": "rename_payee",
+      "description": "Rename a payee"
+    },
+    {
+      "name": "spending_report",
+      "description": "Income & Spending report"
+    },
+    {
+      "name": "net_worth_report",
+      "description": "Net Worth report"
+    },
+    {
+      "name": "budget_month",
+      "description": "Budget for a month"
+    },
+    {
+      "name": "account_activity",
+      "description": "Account activity"
+    }
+  ],
+  "prompts_generated": true,
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  },
+  "keywords": ["budget", "personal finance", "bank feed", "bookkeeping"]
+}
