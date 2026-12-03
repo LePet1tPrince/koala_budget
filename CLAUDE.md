@@ -12,6 +12,7 @@ frontend/          # Standalone React SPA (auth flows only)
 templates/         # Django server-rendered templates
 api-client/        # Auto-generated TypeScript API client (from OpenAPI schema)
 e2e/               # Playwright + pytest E2E tests (Page Object Model)
+integrations/      # koala-mcp: local MCP server + Claude Code plugin over the API (own package.json)
 docs/              # Developer documentation
 context/           # context/CLAUDE.md — detailed LLM reference guide
 deploy/            # Docker Compose and DigitalOcean configs

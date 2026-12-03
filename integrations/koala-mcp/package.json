@@ -1,0 +1,33 @@
+{
+  "name": "koala-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local MCP server that lets Claude work in a Koala Budget book through its API.",
+  "type": "module",
+  "bin": {
+    "koala-mcp": "dist/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "build:mcpb": "node build.mjs --mcpb",
+    "start": "node dist/server.js",
+    "login": "node dist/server.js login",
+    "logout": "node dist/server.js logout",
+    "test": "node build.mjs --tests && node --test dist-test/*.mjs",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
+    "@types/node": "^24.10.1",
+    "esbuild": "^0.28.2",
+    "js-cookie": "^3.0.8",
+    "typescript": "^5.9.3"
+  }
+}

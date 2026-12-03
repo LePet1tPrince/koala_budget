@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dist-test/
+*.mcpb
+mcpb/server/
+mcpb/icon.png
