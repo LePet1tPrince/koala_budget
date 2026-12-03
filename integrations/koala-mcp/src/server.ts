@@ -4,11 +4,16 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { readConfig, type Config } from './config.js';
 import { Koala } from './koala.js';
 import { login, logout, terminalPrompts } from './login.js';
+import { registerPrompts } from './prompts.js';
 import { registerAccountTools } from './tools/accounts.js';
 import { registerCategorizeTools } from './tools/categorize.js';
 import { registerContextTools } from './tools/context.js';
 import { registerFeedTools } from './tools/feed.js';
 import { registerReportTools } from './tools/reports.js';
+
+/** Stamped from package.json by `build.mjs`. */
+declare const __VERSION__: string;
+const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0';
 
 export const INSTRUCTIONS = `Koala Budget: double-entry personal finance. These tools act in one "book" through Koala's API, as the signed-in user.
 - Every tool takes an optional \`book\` ("team_slug/book_slug"); list_books shows them and the default.
@@ -19,12 +24,13 @@ export const INSTRUCTIONS = `Koala Budget: double-entry personal finance. These 
 
 export function buildServer(config: Config, fetchApi?: typeof fetch): McpServer {
   const koala = new Koala(config, fetchApi);
-  const server = new McpServer({ name: 'koala-budget', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'koala-budget', version: VERSION }, { instructions: INSTRUCTIONS });
   registerContextTools(server, koala);
   registerFeedTools(server, koala);
   registerCategorizeTools(server, koala);
   registerAccountTools(server, koala);
   registerReportTools(server, koala);
+  registerPrompts(server);
   return server;
 }
 

@@ -12,7 +12,8 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "api-client": ["../../api-client/index.ts"] }
   },
   "include": ["src", "test"]
 }

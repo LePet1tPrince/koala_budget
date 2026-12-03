@@ -3,6 +3,9 @@
   "name": "koala-budget",
   "version": "0.1.0",
   "description": "Work in a Koala Budget book from Claude: import bank statements, manage accounts and payees, categorize the bank feed, read reports.",
+  "author": {
+    "name": "Koala Budget"
+  },
   "userConfig": {
     "base_url": {
       "title": "Koala Budget site",

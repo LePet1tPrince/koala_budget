@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -11,10 +11,14 @@ import { feedRow, pickers } from '../src/compact.js';
 import { readConfig, type Config } from '../src/config.js';
 import { Koala, KoalaError, parseBookRef } from '../src/koala.js';
 import { login, type Prompts } from '../src/login.js';
+import { SKILL_PROMPTS } from '../src/prompts.js';
 import { ok } from '../src/result.js';
 import { buildServer } from '../src/server.js';
 import { summarizePreview } from '../src/tools/feed.js';
 import { loadToken, saveToken } from '../src/tokens.js';
+
+/** A file of this package; the tests run from `test/` (tsc) and `dist-test/` (node --test), both one level down. */
+const packageFile = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 function config(overrides: Partial<Config> = {}): Config {
   const dir = mkdtempSync(join(tmpdir(), 'koala-mcp-'));
@@ -44,6 +48,13 @@ describe('tokens', () => {
     assert.equal(loadToken(cfg), 'tok-1');
     assert.equal(statSync(cfg.tokenFile).mode & 0o777, 0o600);
     assert.equal(loadToken({ ...cfg, baseUrl: 'https://other.example' }), null);
+  });
+
+  it('treats an unexpanded ${user_config.*} placeholder as unset', () => {
+    const cfg = readConfig({ KOALA_BASE_URL: '${user_config.base_url}', KOALA_BOOK: ' ${user_config.book} ' });
+    assert.equal(cfg.baseUrl, 'http://localhost:8000');
+    assert.equal(cfg.defaultBook, null);
+    assert.equal(readConfig({ KOALA_BOOK: 'team/book' }).defaultBook, 'team/book');
   });
 
   it('prefers KOALA_SESSION_TOKEN', () => {
@@ -262,5 +273,58 @@ describe('MCP server', () => {
     });
     assert.equal(result.isError, true);
     assert.equal(result.content[0].text, 'This set of books is closed.');
+  });
+
+  it('reads a statement given as CSV text, uploading it as statement.csv', async () => {
+    const { fetchApi, calls } = fakeFetch({
+      '/a/team/book/bankfeed/api/feed/upload_parse/': () =>
+        json(200, { headers: ['Date', 'Amount'], sample_rows: [['2026-11-03', '-84.12']], total_rows: 1 }),
+    });
+    const client = await connect(fetchApi);
+    const csv = 'Date,Amount\n2026-11-03,-84.12\n';
+    const result: any = await client.callTool({ name: 'inspect_bank_file', arguments: { content: csv } });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(JSON.parse(result.content[0].text).headers, [
+      { index: 0, name: 'Date' },
+      { index: 1, name: 'Amount' },
+    ]);
+    const file = (calls[0].init.body as FormData).get('file') as File;
+    assert.equal(file.name, 'statement.csv');
+    assert.equal(await file.text(), csv);
+  });
+
+  it('wants exactly one of path and content', async () => {
+    const { fetchApi, calls } = fakeFetch({});
+    const client = await connect(fetchApi);
+    for (const args of [{}, { path: '/tmp/a.csv', content: 'Date,Amount' }]) {
+      const result: any = await client.callTool({ name: 'inspect_bank_file', arguments: args });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /exactly one of path/);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it('serves each skill as a prompt whose text is the SKILL.md body', async () => {
+    const client = await connect(fetch);
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(prompts.map((prompt) => prompt.name).sort(), [
+      'koala-categorize',
+      'koala-import',
+      'koala-reports',
+    ]);
+    for (const { name } of prompts) {
+      const markdown = packageFile(`skills/${name}/SKILL.md`);
+      const { messages }: any = await client.getPrompt({ name });
+      assert.equal(messages[0].content.text, markdown.replace(/^---\n[\s\S]*?\n---\n/, '').trim());
+    }
+    assert.equal(SKILL_PROMPTS[0].title, 'Import a bank statement into Koala Budget');
+  });
+
+  it('lists the same tools in the Claude Desktop manifest', async () => {
+    const client = await connect(fetch);
+    const { tools } = await client.listTools();
+    const manifest = JSON.parse(packageFile('mcpb/manifest.json'));
+    assert.deepEqual(manifest.tools.map((tool: any) => tool.name).sort(), tools.map((tool) => tool.name).sort());
+    assert.equal(manifest.version, JSON.parse(packageFile('package.json')).version);
   });
 });

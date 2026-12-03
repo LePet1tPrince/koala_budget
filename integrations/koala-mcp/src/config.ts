@@ -13,12 +13,22 @@ export interface Config {
   tokenFile: string;
 }
 
+/**
+ * A variable's value, or null when it is blank or still an unexpanded placeholder: a Claude
+ * Desktop or plugin setting left empty may arrive as the literal `${user_config.book}`.
+ */
+function setting(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || /^\$\{[^}]*\}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const configHome = env.XDG_CONFIG_HOME || join(homedir(), '.config');
+  const configHome = setting(env.XDG_CONFIG_HOME) || join(homedir(), '.config');
   return {
-    baseUrl: (env.KOALA_BASE_URL || 'http://localhost:8000').replace(/\/+$/, ''),
-    defaultBook: env.KOALA_BOOK?.trim() || null,
-    envToken: env.KOALA_SESSION_TOKEN?.trim() || null,
-    tokenFile: env.KOALA_TOKEN_FILE || join(configHome, 'koala-mcp', 'tokens.json'),
+    baseUrl: (setting(env.KOALA_BASE_URL) || 'http://localhost:8000').replace(/\/+$/, ''),
+    defaultBook: setting(env.KOALA_BOOK),
+    envToken: setting(env.KOALA_SESSION_TOKEN),
+    tokenFile: setting(env.KOALA_TOKEN_FILE) || join(configHome, 'koala-mcp', 'tokens.json'),
   };
 }

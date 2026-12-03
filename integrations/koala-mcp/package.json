@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
+    "build:mcpb": "node build.mjs --mcpb",
     "start": "node dist/server.js",
     "login": "node dist/server.js login",
     "logout": "node dist/server.js logout",
@@ -23,8 +24,10 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
     "@types/node": "^24.10.1",
     "esbuild": "^0.28.2",
+    "js-cookie": "^3.0.8",
     "typescript": "^5.9.3"
   }
 }

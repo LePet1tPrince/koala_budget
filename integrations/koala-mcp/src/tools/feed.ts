@@ -44,7 +44,19 @@ type ColumnMapping = z.infer<typeof columnMapping>;
 
 const fileArgs = {
   book: bookArg,
-  path: z.string().min(1).describe('Path of the bank statement on this computer (.csv, .xlsx or .xls)'),
+  path: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Path of the bank statement on this computer (.csv, .xlsx or .xls). Give path or content.'),
+  content: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "The CSV file's full text, for a statement attached to the chat rather than saved on disk. Give path or " +
+        'content; an Excel file needs path.',
+    ),
 };
 
 const mappingArgs = {
@@ -57,7 +69,19 @@ const mappingArgs = {
     .describe('strptime format of the date column, e.g. "%m/%d/%Y". Leave out to let Koala detect it.'),
 };
 
-export async function readBankFile(path: string): Promise<File> {
+/** The name an attached CSV is uploaded under: Koala's parser picks the format from the extension. */
+export const CONTENT_FILENAME = 'statement.csv';
+
+/** The statement as the upload endpoints take it: read from `path`, or built from `content` (CSV text). */
+export async function readBankFile({ path, content }: { path?: string; content?: string }): Promise<File> {
+  if ((path === undefined) === (content === undefined)) {
+    throw new KoalaError('Give exactly one of path (a file on this computer) or content (the CSV text).');
+  }
+  if (content !== undefined) {
+    const bytes = new TextEncoder().encode(content);
+    if (bytes.length > MAX_FILE_BYTES) throw new KoalaError('The CSV text is over 20 MB; split it by date range.');
+    return new File([bytes], CONTENT_FILENAME, { type: 'text/csv' });
+  }
   const full = resolve(path.startsWith('~/') ? homedir() + path.slice(1) : path);
   const info = await stat(full).catch((): null => null);
   if (!info?.isFile()) throw new KoalaError(`No file at ${full}.`);
@@ -121,12 +145,12 @@ export function summarizePreview(body: any) {
 async function preview(
   koala: Koala,
   book: BookParams,
-  args: { path: string; account_id: number; column_mapping: ColumnMapping; date_format?: string },
+  args: { path?: string; content?: string; account_id: number; column_mapping: ColumnMapping; date_format?: string },
 ) {
   return koala.call(
     koala.api(BankFeedApi).bankFeedUploadPreviewRaw({
       ...book,
-      file: await readBankFile(args.path),
+      file: await readBankFile(args),
       accountId: args.account_id,
       columnMapping: JSON.stringify(args.column_mapping),
       categoryMappings: '[]',
@@ -158,15 +182,16 @@ export function registerFeedTools(server: McpServer, koala: Koala): void {
     {
       title: 'Read a bank statement file',
       description:
-        "Step 1 of an import. Reads a CSV or Excel bank statement from this computer through Koala's parser and " +
-        'returns its headers and first rows, to choose a column_mapping. Imports nothing.',
+        "Step 1 of an import. Reads a bank statement through Koala's parser and returns its headers and first " +
+        'rows, to choose a column_mapping. Imports nothing. Give the file as path (a CSV or Excel file on this ' +
+        'computer) or content (the text of a CSV attached to the chat); pass the same one to steps 2 and 3.',
       inputSchema: fileArgs,
       annotations: READ,
     },
-    handle(async ({ book, path }) => {
+    handle(async ({ book, path, content }) => {
       const params = await koala.book(book);
       const body = await koala.call(
-        koala.api(BankFeedApi).bankFeedUploadParseRaw({ ...params, file: await readBankFile(path) }),
+        koala.api(BankFeedApi).bankFeedUploadParseRaw({ ...params, file: await readBankFile({ path, content }) }),
       );
       if (body.error) throw new KoalaError(body.error);
       return {

@@ -10,7 +10,7 @@ Uses the `koala` MCP tools. Nothing is written until step 5, and only after the 
 ## Steps
 
 1. **Pick the account.** Call `list_feed_accounts`. Match the statement to one account by name, institution, or the last digits in the file name. If two accounts could match, ask which one. If the statement's account does not exist yet, offer to create it with `create_account` in an asset group (bank accounts) or a liability group (cards). Find the group ids with `get_chart_of_accounts`.
-2. **Read the file.** Call `inspect_bank_file` with the file's absolute path. From the headers and sample rows, choose a `column_mapping` with 0-based column indexes:
+2. **Read the file.** Call `inspect_bank_file` with the file's absolute path, or, for a CSV attached to the chat, with its full text as `content` (an Excel file needs a path). Pass the same `path` or `content` to every later step. From the headers and sample rows, choose a `column_mapping` with 0-based column indexes:
    - `date` is always required.
    - Use either one signed `amount` column, or separate `inflow` and `outflow` columns. Never map a running "Balance" column.
    - Map `description` to the bank's text. Map `payee` only when the file has a separate merchant or payee column.
