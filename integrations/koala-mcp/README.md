@@ -116,8 +116,19 @@ WSL appends Windows' `PATH`, so without a Linux `npm` the shell runs Windows' np
 which -a node npm
 ```
 
-Nothing under `/mnt/c/` may come first. Ubuntu's `nodejs` package has no npm: add it with
-`sudo apt install npm` (or install Node 22 with nvm), run `hash -r`, then build again from a clean folder:
+Nothing under `/mnt/c/` may come first. If it does, install Node 22 in WSL with nvm (per user, no sudo,
+includes npm, and goes first on `PATH`):
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+```
+
+```bash
+source ~/.nvm/nvm.sh && nvm install 22 && hash -r
+```
+
+Run `which -a node npm` again: both should now start with `~/.nvm/`. Then build again from a clean folder
+(this removes what Windows npm left behind):
 
 ```bash
 rm -rf node_modules && npm ci && npm run build && npm run build:mcpb
