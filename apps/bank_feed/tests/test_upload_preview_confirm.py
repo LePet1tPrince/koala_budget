@@ -13,12 +13,15 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import (
     ACCOUNT_TYPE_ASSET,
+    ACCOUNT_TYPE_BUDGET,
     ACCOUNT_TYPE_EXPENSE,
     Account,
     AccountGroup,
 )
+from apps.audit.models import AuditEvent
 from apps.bank_feed.models import BankTransaction
 from apps.books.context import current_book
+from apps.books.tests.factories import second_book
 from apps.journal.models import JournalEntry
 from apps.teams.models import Team
 from apps.teams.roles import ROLE_ADMIN
@@ -598,6 +601,97 @@ class BankFeedViewSetUploadConfirmTest(TestCase):
             bank_tx = BankTransaction.objects.get(description="Grocery shopping")
             self.assertIsNotNone(bank_tx.journal_entry)
             self.assertEqual(JournalEntry.objects.count(), 1)
+            category_lines = bank_tx.journal_entry.lines.exclude(account=self.bank_account)
+            self.assertEqual([line.account_id for line in category_lines], [self.groceries_account.id])
+
+    def _confirm_with_category(self, category_id):
+        with current_book(self.book):
+            return self.client.post(
+                f"/a/{self.team.slug}/{self.book.slug}/bankfeed/api/feed/upload_confirm/",
+                {
+                    "account_id": self.bank_account.id,
+                    "transactions": [
+                        {"date": "2025-01-01", "description": "Plain row", "payee": "", "amount": "10.00"},
+                        {
+                            "date": "2025-01-02",
+                            "description": "Mapped row",
+                            "payee": "",
+                            "amount": "20.00",
+                            "category_id": category_id,
+                        },
+                    ],
+                },
+                format="json",
+            )
+
+    def test_upload_confirm_refuses_another_books_category(self):
+        """A category id from another set of books is a 404, and nothing is imported."""
+        other_book = second_book(self.team)
+        other_group = AccountGroup.objects.create(book=other_book, name="Expenses", account_type=ACCOUNT_TYPE_EXPENSE)
+        other_category = Account.objects.create(book=other_book, name="Dining", account_group=other_group)
+
+        response = self._confirm_with_category(other_category.id)
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data["error"], "Category account not found")
+        self.assertFalse(BankTransaction.objects.exists())
+        self.assertFalse(JournalEntry.objects.exists())
+
+    def test_upload_confirm_refuses_a_budget_bucket(self):
+        """A budget bucket is not a category: a 400, and nothing is imported."""
+        buckets = AccountGroup.objects.create(book=self.book, name="Buckets", account_type=ACCOUNT_TYPE_BUDGET)
+        bucket = Account.objects.create(book=self.book, name="Groceries bucket", account_group=buckets)
+
+        response = self._confirm_with_category(bucket.id)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("budget account", response.data["error"])
+        self.assertFalse(BankTransaction.objects.exists())
+        self.assertFalse(JournalEntry.objects.exists())
+
+    def test_upload_confirm_ignores_the_category_of_a_skipped_row(self):
+        """A skipped row is not imported, so its category is not checked."""
+        other_book = second_book(self.team)
+        other_group = AccountGroup.objects.create(book=other_book, name="Expenses", account_type=ACCOUNT_TYPE_EXPENSE)
+        other_category = Account.objects.create(book=other_book, name="Dining", account_group=other_group)
+
+        with current_book(self.book):
+            response = self.client.post(
+                f"/a/{self.team.slug}/{self.book.slug}/bankfeed/api/feed/upload_confirm/",
+                {
+                    "account_id": self.bank_account.id,
+                    "transactions": [
+                        {"date": "2025-01-01", "description": "Kept", "payee": "", "amount": "10.00"},
+                        {
+                            "date": "2025-01-02",
+                            "description": "Skipped",
+                            "payee": "",
+                            "amount": "20.00",
+                            "category_id": other_category.id,
+                            "skip": True,
+                        },
+                    ],
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["created_count"], 1)
+        self.assertEqual(response.data["skipped_count"], 1)
+
+    def test_upload_confirm_records_the_user_on_audit_events(self):
+        """The CSV upload audit events name the user who uploaded the file."""
+        response = self._confirm_with_category(self.groceries_account.id)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        events = AuditEvent.objects.filter(
+            event_type__in=[AuditEvent.CSV_UPLOAD_STARTED, AuditEvent.CSV_UPLOAD_COMPLETED]
+        )
+        self.assertEqual(
+            sorted(events.values_list("event_type", flat=True)),
+            [AuditEvent.CSV_UPLOAD_COMPLETED, AuditEvent.CSV_UPLOAD_STARTED],
+        )
+        self.assertEqual({event.user_id for event in events}, {self.user.id})
 
     def test_upload_confirm_returns_counts(self):
         """Test that confirm returns created_count, skipped_count, error_count."""

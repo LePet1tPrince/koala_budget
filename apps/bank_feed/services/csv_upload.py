@@ -718,6 +718,7 @@ def create_transactions(
     book,
     account_id: int,
     skip_duplicates: bool = True,
+    user=None,
 ) -> dict:
     """
     Create BankTransaction records from parsed transactions.
@@ -728,6 +729,7 @@ def create_transactions(
         book: The book object
         account_id: The bank account ID
         skip_duplicates: Whether to skip potential duplicates
+        user: Who uploaded the file, recorded on the audit events
 
     Returns:
         Dict with created_count, skipped_count, and error_count
@@ -739,6 +741,7 @@ def create_transactions(
     log_event(
         AuditEvent.CSV_UPLOAD_STARTED,
         book=book,
+        user=user,
         metadata={"account_id": account_id, "rows": len(transactions)},
     )
 
@@ -792,12 +795,15 @@ def create_transactions(
             if tx_data.get("category_id"):
                 _auto_categorize_transaction(bank_tx, tx_data["category_id"], book)
     except Exception as e:
-        log_event(AuditEvent.CSV_UPLOAD_FAILED, book=book, metadata={"account_id": account_id, "error": str(e)})
+        log_event(
+            AuditEvent.CSV_UPLOAD_FAILED, book=book, user=user, metadata={"account_id": account_id, "error": str(e)}
+        )
         raise
 
     log_event(
         AuditEvent.CSV_UPLOAD_COMPLETED,
         book=book,
+        user=user,
         metadata={"account_id": account_id, "transactions_created": created_count},
     )
 

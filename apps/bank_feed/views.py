@@ -992,11 +992,18 @@ class BankFeedViewSet(
 
         get_or_404(Account.for_book, "Account not found", id=account_id)
 
+        # Every category the file was mapped to, checked before anything is written:
+        # another book's id is a 404, a budget bucket a 400.
+        category_ids = {tx["category_id"] for tx in transactions if tx.get("category_id") and not tx["skip"]}
+        for category_id in category_ids:
+            assert_category_allowed(get_or_404(Account.for_book, "Category account not found", id=category_id))
+
         result = create_transactions(
             transactions=transactions,
             book=request.book,
             account_id=account_id,
             skip_duplicates=skip_duplicates,
+            user=request.user,
         )
 
         response_serializer = UploadConfirmResponseSerializer(result)
