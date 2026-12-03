@@ -158,8 +158,11 @@ same server bundled as CommonJS, no `node_modules`) and `icon.png`.
 
 1. Sign in once in a terminal (step 5 above). The extension reads the same token file, so it has no
    password field. To sign out: `node dist/server.js logout`.
-2. Open `dist/koala-budget.mcpb` with Claude Desktop (double-click it, or drag it onto the window). Choose
-   **Install**.
+2. In Claude Desktop: **Settings → Desktop app → Manage** (next to Extensions; older layout: **Settings →
+   Extensions**) **→ Advanced settings → Extension Developer → Install Extension…**, choose
+   `koala-budget.mcpb`, then **Install**. Double-clicking the file also opens the install dialog. Dragging
+   it into a chat only attaches it. No Extensions page or button: update Claude Desktop; on a Team or
+   Enterprise plan an owner may have turned extensions off.
 3. Settings: **Koala Budget site** (`http://localhost:8000` for Docker), **Book** (`team_slug/book_slug`, or
    empty for your default book).
 4. In a chat: "List my Koala books." The three skills are **prompts** in the chat's + menu:
