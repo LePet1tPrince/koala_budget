@@ -105,6 +105,41 @@ Without the plugin (the server only, no skills):
 claude mcp add koala -s user -e KOALA_BASE_URL=http://localhost:8000 -- node "$PWD/dist/server.js"
 ```
 
+### Windows with WSL
+
+Run the build, `login` for Claude Code, and Claude Code itself inside WSL, with **Linux** Node and npm.
+WSL appends Windows' `PATH`, so without a Linux `npm` the shell runs Windows' npm on the
+`\\wsl.localhost\…` path, and esbuild's install fails with `UNC paths are not supported` and
+`Cannot find module 'C:\Windows\install.js'`. Check which one wins:
+
+```bash
+which -a node npm
+```
+
+Nothing under `/mnt/c/` may come first. Ubuntu's `nodejs` package has no npm: add it with
+`sudo apt install npm` (or install Node 22 with nvm), run `hash -r`, then build again from a clean folder:
+
+```bash
+rm -rf node_modules && npm ci && npm run build && npm run build:mcpb
+```
+
+Claude Desktop runs on Windows, so it reads the token from `%USERPROFILE%\.config\koala-mcp\tokens.json`,
+not from WSL's home. Sign in once more from PowerShell with Windows Node (the built `dist/server.js` is
+self-contained, so the WSL path works):
+
+```powershell
+node \\wsl.localhost\Ubuntu\home\YOU\path\to\koala_budget\integrations\koala-mcp\dist\server.js login
+```
+
+Check first that Windows reaches the site. This should print `403`:
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" http://localhost:8000/api/me/
+```
+
+Copy `dist/koala-budget.mcpb` to a Windows folder (e.g. `cp dist/koala-budget.mcpb /mnt/c/Users/YOU/Downloads/`)
+and open it from there.
+
 ## Claude Desktop
 
 `npm run build:mcpb` packs `mcpb/` into `dist/koala-budget.mcpb`: `manifest.json`, `server/index.js` (the
@@ -123,7 +158,8 @@ same server bundled as CommonJS, no `node_modules`) and `icon.png`.
 
 If a tool says you are not signed in: the token file lives under `~/.config/koala-mcp/`, or
 `$XDG_CONFIG_HOME/koala-mcp/` when that variable is set in your terminal. Claude Desktop starts without your
-shell's variables, so sign in from a terminal where `XDG_CONFIG_HOME` is unset.
+shell's variables, so sign in from a terminal where `XDG_CONFIG_HOME` is unset. On Windows, sign in from PowerShell, not
+WSL (see "Windows with WSL").
 
 ## Using it
 
