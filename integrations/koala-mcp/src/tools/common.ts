@@ -16,5 +16,7 @@ export const idArg = z.number().int().positive();
 export const toDate = (value?: string | null): Date | undefined => apiDate(value);
 
 export const READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
-/** Writes that add or change rows; nothing a tool here does deletes or voids. */
+/** Writes that add or change rows; they never delete or void anything. */
 export const WRITE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+/** A write that voids rows, as the web app's own action does (the Inbox's Voided view can restore them). */
+export const VOIDS: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };

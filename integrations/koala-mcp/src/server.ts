@@ -10,6 +10,7 @@ import { registerCategorizeTools } from './tools/categorize.js';
 import { registerContextTools } from './tools/context.js';
 import { registerFeedTools } from './tools/feed.js';
 import { registerReportTools } from './tools/reports.js';
+import { registerTransferTools } from './tools/transfers.js';
 
 /** Stamped from package.json by `build.mjs`. */
 declare const __VERSION__: string;
@@ -19,6 +20,7 @@ export const INSTRUCTIONS = `Koala Budget: double-entry personal finance. These 
 - Every tool takes an optional \`book\` ("team_slug/book_slug"); list_books shows them and the default.
 - Feed rows show an unsigned \`amount\` with \`direction\` "out" (money leaving the account) or "in". In a bank file's single amount column Koala reads POSITIVE as money OUT: most banks write purchases negative, so set invert_amounts for those.
 - Imports: inspect_bank_file, then preview_bank_import, show the user the counts, then import_bank_file only once they agree.
+- Duplicate transfers (one transfer reported by both banks): list_transfer_matches, show the pairs, then match_transfers once the user agrees; Koala decides which leg is kept. Do this before categorizing.
 - Categorizing: list_feed_transactions, get_category_options and suggest_categories, propose a plan grouped by payee, then categorize once per category after the user approves.
 - Koala refuses writes in a closed period or on reconciled rows; relay its message, don't work around it.`;
 
@@ -28,6 +30,7 @@ export function buildServer(config: Config, fetchApi?: typeof fetch): McpServer 
   registerContextTools(server, koala);
   registerFeedTools(server, koala);
   registerCategorizeTools(server, koala);
+  registerTransferTools(server, koala);
   registerAccountTools(server, koala);
   registerReportTools(server, koala);
   registerPrompts(server);

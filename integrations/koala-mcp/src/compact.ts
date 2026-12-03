@@ -56,6 +56,24 @@ export function feedRow(row: Json): Json {
   });
 }
 
+/**
+ * A suggested duplicate transfer: both legs as feed rows, and what Match would do with them
+ * (`ready` with the leg kept and the leg voided, or why it is blocked).
+ */
+export function transferPair(pair: Json): Json {
+  const { proposal } = pair;
+  return {
+    outflow: feedRow(pair.outflow),
+    inflow: feedRow(pair.inflow),
+    amount: pair.amount,
+    date_gap_days: pair.date_gap_days,
+    match:
+      proposal.status === 'ready'
+        ? { ready: true, keep_id: proposal.keep_id, archive_id: proposal.archive_id, why: proposal.message }
+        : { ready: false, blocked: proposal.message, code: proposal.code },
+  };
+}
+
 export function page(body: Json, pageNumber: number, mapRow: (row: Json) => Json): Json {
   return {
     count: body.count,

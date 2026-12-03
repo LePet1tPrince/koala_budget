@@ -2,7 +2,7 @@
 
 This lets Claude work in a Koala Budget book: import bank statements into the feed, create and update
 accounts, groups and payees, categorize the Inbox, and read the reports. It is a local **MCP
-server** (`src/`) and three **skills** (`skills/`), packaged two ways: a Claude Code plugin, and a Claude
+server** (`src/`) and four **skills** (`skills/`), packaged two ways: a Claude Code plugin, and a Claude
 Desktop extension (`.mcpb`) that serves the skills as prompts.
 
 ```
@@ -11,8 +11,8 @@ Claude Code / Desktop ─ stdio (MCP) ─> koala-mcp (node dist/server.js) ─ H
 
 | Piece | What it does |
 |---|---|
-| MCP server | 21 tools. Each one calls Koala's existing API through the generated `api-client`, and errors come back via `assets/javascript/api.js` (`apiJson`). It **never touches the database**, so every guard the web app has (period lock, reconciled lines, category rules, rule feedback, audit) applies as-is. |
-| Skills | Procedure, not code. `koala-import`: inspect, then preview, then the user agrees, then import. `koala-categorize`: group by payee, propose with evidence, the user approves, then write. `koala-reports`: which report answers which question. |
+| MCP server | 24 tools. Each one calls Koala's existing API through the generated `api-client`, and errors come back via `assets/javascript/api.js` (`apiJson`). It **never touches the database**, so every guard the web app has (period lock, reconciled lines, category rules, rule feedback, audit) applies as-is. |
+| Skills | Procedure, not code. `koala-import`: inspect, then preview, then the user agrees, then import. `koala-transfers`: list duplicate transfers, the user picks, then Koala's Match keeps one leg and voids the other. `koala-categorize`: group by payee, propose with evidence, the user approves, then write. `koala-reports`: which report answers which question. |
 | Plugin | `.claude-plugin/plugin.json` and `.mcp.json`: one install gives you the server, the skills and two settings (site, default book). |
 | Extension | `mcpb/manifest.json`, packed by `npm run build:mcpb`: the server, the skills as MCP prompts (`src/prompts.ts`), the same two settings. |
 
@@ -165,8 +165,8 @@ same server bundled as CommonJS, no `node_modules`) and `icon.png`.
    Enterprise plan an owner may have turned extensions off.
 3. Settings: **Koala Budget site** (`http://localhost:8000` for Docker), **Book** (`team_slug/book_slug`, or
    empty for your default book).
-4. In a chat: "List my Koala books." The three skills are **prompts** in the chat's + menu:
-   `koala-import`, `koala-categorize`, `koala-reports`.
+4. In a chat: "List my Koala books." The four skills are **prompts** in the chat's + menu:
+   `koala-import`, `koala-transfers`, `koala-categorize`, `koala-reports`.
 5. Bank files: attach a CSV to the chat and ask to import it; Claude passes its text as `content`. An
    Excel file needs its path on your computer (`path`).
 
@@ -180,13 +180,15 @@ WSL (see "Windows with WSL").
 Ask in plain words, for example:
 
 - "Import ~/Downloads/chequing-nov.csv into my chequing account." (or attach the CSV in Claude Desktop)
+- "Match my duplicate transfers."
 - "Categorize everything uncategorized from November. Show me the plan first."
 - "How much did we spend on groceries this year, by month?"
 - "Create an expense group Kids with categories Daycare and Activities."
 
 Write tools (`import_bank_file`, `categorize`, `edit_transactions`, `create_*`, `update_account`,
-`rename_payee`) are marked as writes, so Claude Code asks before each call unless you allow it. No tool
-voids or deletes anything.
+`rename_payee`, `match_transfers`, `dismiss_transfer_matches`) are marked as writes, so Claude asks before
+each call unless you allow it. Only `match_transfers` voids anything: the duplicate leg of a transfer, as
+the Inbox's Match does (Koala picks which leg; the Inbox's Voided view can restore it). No tool deletes.
 
 ## Tools
 
@@ -195,6 +197,7 @@ voids or deletes anything.
 | Context | `list_books` |
 | Bank data | `list_feed_accounts`, `inspect_bank_file`, `preview_bank_import`, `import_bank_file` |
 | Accounts & payees | `get_chart_of_accounts`, `create_account`, `create_account_group`, `update_account`, `list_payees`, `create_payee`, `rename_payee` |
+| Transfers | `list_transfer_matches`, `match_transfers`, `dismiss_transfer_matches` |
 | Categorize | `list_feed_transactions`, `get_category_options`, `suggest_categories`, `categorize`, `edit_transactions` |
 | Reports | `spending_report`, `net_worth_report`, `budget_month`, `account_activity` |
 

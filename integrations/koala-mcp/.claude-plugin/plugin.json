@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "koala-budget",
   "version": "0.1.0",
-  "description": "Work in a Koala Budget book from Claude: import bank statements, manage accounts and payees, categorize the bank feed, read reports.",
+  "description": "Work in a Koala Budget book from Claude: import bank statements, manage accounts and payees, match duplicate transfers, categorize the bank feed, read reports.",
   "author": {
     "name": "Koala Budget"
   },

@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import categorizeSkill from '../skills/koala-categorize/SKILL.md';
 import importSkill from '../skills/koala-import/SKILL.md';
 import reportsSkill from '../skills/koala-reports/SKILL.md';
+import transfersSkill from '../skills/koala-transfers/SKILL.md';
 
 /** A skill as an MCP prompt: Claude Code loads the SKILL.md files as skills, Claude Desktop lists these. */
 export interface SkillPrompt {
@@ -24,7 +25,9 @@ export function parseSkill(markdown: string): SkillPrompt {
   return { name, description, body, title: body.match(/^# (.+)$/m)?.[1].trim() ?? name };
 }
 
-export const SKILL_PROMPTS: SkillPrompt[] = [importSkill, categorizeSkill, reportsSkill].map(parseSkill);
+export const SKILL_PROMPTS: SkillPrompt[] = [importSkill, transfersSkill, categorizeSkill, reportsSkill].map(
+  parseSkill,
+);
 
 export function registerPrompts(server: McpServer): void {
   for (const { name, title, description, body } of SKILL_PROMPTS) {

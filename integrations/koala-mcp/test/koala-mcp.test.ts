@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
-import { feedRow, pickers } from '../src/compact.js';
+import { feedRow, pickers, transferPair } from '../src/compact.js';
 import { readConfig, type Config } from '../src/config.js';
 import { Koala, KoalaError, parseBookRef } from '../src/koala.js';
 import { login, type Prompts } from '../src/login.js';
@@ -179,6 +179,33 @@ describe('compaction', () => {
     assert.deepEqual(summary.errors.rows, [{ row: 5, field: 'date', error: 'Invalid date: 31/31' }]);
   });
 
+  it("shows a transfer pair with what Koala's Match would keep and void, or why it can't", () => {
+    const leg = (id: string, account: string, outflow: string, inflow: string) => ({
+      id,
+      posted_date: '2026-11-03',
+      account: { id: Number(id), name: account },
+      description: 'TRANSFER',
+      outflow,
+      inflow,
+    });
+    const pair = {
+      outflow: leg('7', 'Chequing', '500.00', '0.00'),
+      inflow: leg('9', 'Savings', '0.00', '500.00'),
+      amount: '500.00',
+      date_gap_days: 1,
+      proposal: { status: 'ready', code: 'source', message: 'kept: from the bank', keep_id: 7, archive_id: 9 },
+    };
+    const shown = transferPair(pair);
+    assert.equal(shown.outflow.id, 7);
+    assert.equal(shown.inflow.direction, 'in');
+    assert.deepEqual(shown.match, { ready: true, keep_id: 7, archive_id: 9, why: 'kept: from the bank' });
+    const blocked = transferPair({
+      ...pair,
+      proposal: { status: 'blocked', code: 'reconciled', message: 'Reconciled.', keep_id: null, archive_id: null },
+    });
+    assert.deepEqual(blocked.match, { ready: false, blocked: 'Reconciled.', code: 'reconciled' });
+  });
+
   it('refuses an answer too large for the client', () => {
     const result = ok({ rows: 'x'.repeat(100_000) });
     assert.equal(result.isError, true);
@@ -239,12 +266,16 @@ describe('MCP server', () => {
       'create_account',
       'create_account_group',
       'create_payee',
+      'dismiss_transfer_matches',
       'edit_transactions',
       'import_bank_file',
+      'match_transfers',
       'rename_payee',
       'update_account',
     ]);
-    assert.ok(tools.every((tool) => tool.annotations?.destructiveHint !== true));
+    // Only Match voids anything (the duplicate leg), as the Inbox's Match does.
+    const destructive = tools.filter((tool) => tool.annotations?.destructiveHint === true).map((tool) => tool.name);
+    assert.deepEqual(destructive, ['match_transfers']);
   });
 
   it('categorizes through the feed API, as one request', async () => {
@@ -273,6 +304,45 @@ describe('MCP server', () => {
     });
     assert.equal(result.isError, true);
     assert.equal(result.content[0].text, 'This set of books is closed.');
+  });
+
+  it('matches transfer pairs one by one with the leg Koala proposed, and reports a refused pair', async () => {
+    const { fetchApi, calls } = fakeFetch({
+      '/a/team/book/bankfeed/api/feed/transfers/match/': (init) => {
+        const body = JSON.parse(String(init.body));
+        return body.transaction_a === 1
+          ? json(200, { kept_id: 1, archived_id: 2, kept_journal_entry_id: 5, reason_code: 'source' })
+          : json(409, { error: 'The suggestion changed.', proposal: { status: 'ready' } });
+      },
+    });
+    const client = await connect(fetchApi);
+    const result: any = await client.callTool({
+      name: 'match_transfers',
+      arguments: {
+        pairs: [
+          { outflow_id: 1, inflow_id: 2, archive_id: 2 },
+          { outflow_id: 3, inflow_id: 4, archive_id: 4 },
+        ],
+      },
+    });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+      matched: 1,
+      pairs: [{ kept_id: 1, voided_id: 2 }],
+      failed: [{ outflow_id: 3, inflow_id: 4, error: 'The suggestion changed.' }],
+    });
+    assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
+      transaction_a: 1,
+      transaction_b: 2,
+      expected_archive_id: 2,
+    });
+
+    const refused: any = await client.callTool({
+      name: 'match_transfers',
+      arguments: { pairs: [{ outflow_id: 3, inflow_id: 4, archive_id: 4 }] },
+    });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.content[0].text, '3/4: The suggestion changed.');
   });
 
   it('reads a statement given as CSV text, uploading it as statement.csv', async () => {
@@ -311,6 +381,7 @@ describe('MCP server', () => {
       'koala-categorize',
       'koala-import',
       'koala-reports',
+      'koala-transfers',
     ]);
     for (const { name } of prompts) {
       const markdown = packageFile(`skills/${name}/SKILL.md`);

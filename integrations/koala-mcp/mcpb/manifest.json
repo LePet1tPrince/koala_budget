@@ -4,8 +4,8 @@
   "name": "koala-budget",
   "display_name": "Koala Budget",
   "version": "0.1.0",
-  "description": "Import bank statements, categorize the bank feed, manage accounts and payees, and read reports in Koala Budget.",
-  "long_description": "Works in one Koala Budget book through its API, as you. Writes go through the same checks as the web app: closed periods and reconciled rows are refused.\n\n**Sign in first, once, in a terminal:** `node dist/server.js login` in `integrations/koala-mcp` (see its README). The extension reads the session token that command saves in `~/.config/koala-mcp/tokens.json`.\n\nPrompts (the + menu): **koala-import**, **koala-categorize**, **koala-reports**. A CSV attached to the chat can be imported directly; an Excel file needs its path on this computer.",
+  "description": "Import bank statements, categorize the bank feed, match duplicate transfers, manage accounts and payees, and read reports in Koala Budget.",
+  "long_description": "Works in one Koala Budget book through its API, as you. Writes go through the same checks as the web app: closed periods and reconciled rows are refused.\n\n**Sign in first, once, in a terminal:** `node dist/server.js login` in `integrations/koala-mcp` (see its README). The extension reads the session token that command saves in `~/.config/koala-mcp/tokens.json`.\n\nPrompts (the + menu): **koala-import**, **koala-transfers**, **koala-categorize**, **koala-reports**. A CSV attached to the chat can be imported directly; an Excel file needs its path on this computer.",
   "author": {
     "name": "Koala Budget"
   },
@@ -77,6 +77,18 @@
     {
       "name": "edit_transactions",
       "description": "Edit feed rows"
+    },
+    {
+      "name": "list_transfer_matches",
+      "description": "Find duplicate transfers"
+    },
+    {
+      "name": "match_transfers",
+      "description": "Match duplicate transfers"
+    },
+    {
+      "name": "dismiss_transfer_matches",
+      "description": "Dismiss transfer suggestions"
     },
     {
       "name": "get_chart_of_accounts",
