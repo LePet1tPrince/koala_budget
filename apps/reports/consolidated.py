@@ -13,6 +13,7 @@ from decimal import Decimal
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
+from apps.accounts.models import ACCOUNT_TYPE_ASSET, ACCOUNT_TYPE_LIABILITY
 from apps.utils.months import add_months, months_between
 
 from .services import ReportService
@@ -135,6 +136,7 @@ def net_worth_report(book, start_date, end_date):
         "trend": trend,
         "stats": stats,
         "composition_data": composition_data,
+        "chart_filter": composition_filter(composition_data) if composition_data else None,
     }
 
 
@@ -152,15 +154,48 @@ def net_worth_composition(service, start_date, end_date):
     debts below it with the net-worth line running through. A group can cross zero
     (an overdrawn account, a card in credit); the chart splits those values by sign.
 
-    Returns {'labels': [iso month-end, ...], 'groups': [{'name', 'type', 'values'}]},
-    assets first (largest first), then liabilities (largest debt first).
+    Returns {'labels': [iso month-end, ...], 'groups': [{'name', 'type', 'values'}],
+    'accounts': [{'id', 'name', 'group_id', 'group_name', 'type', 'opening', 'values'}]}:
+    groups assets first (largest first), then liabilities (largest debt first); accounts,
+    signed the same way, in chart-of-accounts order -- what the chart's filter narrows to,
+    with `opening` (the day before the range) for the first month's change.
     """
     data = service.get_balance_composition_data(start_date, end_date)
     assets = _fold_side(data["asset_groups"], COMPOSITION_ASSET_BANDS, _("Other assets"))
     liabilities = _fold_side(data["liability_groups"], COMPOSITION_LIABILITY_BANDS, _("Other debts"))
     groups = [{"name": g["name"], "type": "asset", "values": g["values"]} for g in assets]
     groups += [{"name": g["name"], "type": "liability", "values": [-v for v in g["values"]]} for g in liabilities]
-    return {"labels": data["labels"], "groups": groups}
+    accounts = []
+    for account in data["accounts"]:
+        sign = 1 if account["type"] == ACCOUNT_TYPE_ASSET else -1
+        accounts.append(
+            {
+                **account,
+                "opening": sign * account["opening"],
+                "values": [sign * v for v in account["values"]],
+            }
+        )
+    return {"labels": data["labels"], "groups": groups, "accounts": accounts}
+
+
+def composition_filter(composition):
+    """
+    The chart filter's choices beyond "all": the account types the composition has
+    (`types`: [{'key', 'label'}]) and each account group, in chart-of-accounts order
+    with assets first, with its accounts (`groups`: [{'id', 'name', 'accounts'}]).
+    """
+    groups = {}
+    for account in composition["accounts"]:
+        group = groups.setdefault(
+            account["group_id"], {"id": account["group_id"], "name": account["group_name"], "accounts": []}
+        )
+        group["accounts"].append({"id": account["id"], "name": account["name"]})
+    present = {account["type"] for account in composition["accounts"]}
+    labels = {ACCOUNT_TYPE_ASSET: _("Assets"), ACCOUNT_TYPE_LIABILITY: _("Liabilities")}
+    return {
+        "types": [{"key": key, "label": label} for key, label in labels.items() if key in present],
+        "groups": list(groups.values()),
+    }
 
 
 def _fold_side(series, limit, other_name):

@@ -6,7 +6,8 @@ Spending and Net Worth -- with small React date pickers (Vite dev server
 required for those, though the page structure is server-rendered).
 
 Covers: Reports opens on Income & Spending, the sidebar popout lists the three,
-Income & Spending with seeded data, export CSV button presence.
+Income & Spending with seeded data, export CSV button presence, the Net Worth
+chart's Show filter.
 """
 
 from datetime import date
@@ -14,10 +15,11 @@ from datetime import date
 import pytest
 from playwright.sync_api import Page, expect
 
-from apps.accounts.models import ACCOUNT_TYPE_EXPENSE
+from apps.accounts.models import ACCOUNT_TYPE_EXPENSE, ACCOUNT_TYPE_LIABILITY
 from e2e.factories import (
     AccountFactory,
     AccountGroupFactory,
+    AssetAccountGroupFactory,
     IncomeAccountGroupFactory,
     JournalEntryFactory,
     JournalLineFactory,
@@ -121,3 +123,45 @@ def test_a_typed_date_that_does_not_exist_is_refused(requires_vite, authenticate
     reports.goto_spending(book)
 
     assert "DDMMYYYY" in reports.typed_date_error("start", "31022026")
+
+
+# ----------------------------------------------------------------------
+# Net Worth chart
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_net_worth_chart_filters_by_type_and_account(requires_vite, authenticated_page: Page, live_server, team):
+    """The Show filter lists types, groups and accounts; a choice redraws the chart and survives a reload."""
+    cash = AssetAccountGroupFactory(team=team, name="Zed Cash")
+    cards = AccountGroupFactory(team=team, account_type=ACCOUNT_TYPE_LIABILITY, name="Zed Cards")
+    checking = AccountFactory(team=team, account_group=cash, name="Zed Checking")
+    savings = AccountFactory(team=team, account_group=cash, name="Zed Savings")
+    visa = AccountFactory(team=team, account_group=cards, name="Zed Visa")
+    for day, debit, credit, amount in [
+        (date(2026, 1, 5), checking, savings, "1200.00"),
+        (date(2026, 1, 6), savings, visa, "400.00"),
+        (date(2026, 2, 5), checking, visa, "250.00"),
+    ]:
+        entry = JournalEntryFactory(team=team, description="Zed move", status="posted", entry_date=day)
+        JournalLineFactory(team=team, journal_entry=entry, account=debit, dr_amount=amount)
+        JournalLineFactory(team=team, journal_entry=entry, account=credit, cr_amount=amount)
+
+    reports = ReportsPage(authenticated_page, live_server.url)
+    reports.goto_net_worth(team.default_book, "start_month=2026-01&end_month=2026-03")
+    assert reports.wait_for_chart_labels() == "figure"  # three months: every change fits as a figure
+    values = reports.chart_filter_values()
+    assert values[:3] == ["all", "type:asset", "type:liability"]
+    assert f"group:{cash.id}" in values  # two accounts: the group is a choice of its own
+    assert f"group:{cards.id}" not in values  # one account: the account alone stands for it
+    assert f"account:{visa.id}" in values
+
+    reports.choose_chart_filter(f"account:{checking.id}")
+    authenticated_page.wait_for_url(f"**show=account%3A{checking.id}*")
+    expect(authenticated_page.locator("[data-testid='net-worth-composition-chart']")).to_have_attribute(
+        "aria-label", "Month-end balances, stacked above and below zero: Zed Checking"
+    )
+
+    authenticated_page.reload()
+    reports.wait_for_chart_labels()
+    assert reports.chart_filter_value() == f"account:{checking.id}"

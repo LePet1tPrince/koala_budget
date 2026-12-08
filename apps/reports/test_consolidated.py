@@ -255,6 +255,43 @@ class NetWorthReportTest(ConsolidatedReportsBase):
         card = next(g for g in composition["groups"] if g["name"] == "Zq Cards")
         self.assertEqual(card["values"], [0.0, -300.0, 200.0])
 
+    def test_composition_accounts_are_signed_with_an_opening(self):
+        composition = net_worth_report(self.book, date(2026, 1, 1), date(2026, 2, 28))["composition_data"]
+        by_id = {a["id"]: a for a in composition["accounts"]}
+        checking, visa = by_id[self.bank.pk], by_id[self.card.pk]
+        self.assertEqual((checking["type"], checking["group_id"]), ("asset", self.bank_group.pk))
+        self.assertEqual((checking["opening"], checking["values"]), (1000.0, [4000.0, 4000.0]))
+        self.assertEqual((visa["opening"], visa["values"]), (0.0, [0.0, -300.0]))  # owed: negative
+        # Accounts sum to net worth each month, and their openings to the day before the range.
+        report = net_worth_report(self.book, date(2026, 1, 1), date(2026, 2, 28))
+        for month, point in enumerate(report["trend"]):
+            self.assertAlmostEqual(sum(a["values"][month] for a in composition["accounts"]), float(point["net_worth"]))
+        self.assertEqual(sum(a["opening"] for a in composition["accounts"]), float(report["stats"]["start_net_worth"]))
+
+    def test_composition_keeps_an_account_that_closes_at_the_range_start(self):
+        # Paid off before the range: no balance in it, but its first month still changed from 300 owed.
+        self.post(date(2025, 12, 1), self.food, self.card, "300.00")
+        self.post(date(2026, 1, 3), self.card, self.bank, "300.00")
+        composition = net_worth_report(self.book, date(2026, 1, 1), date(2026, 1, 31))["composition_data"]
+        visa = next(a for a in composition["accounts"] if a["id"] == self.card.pk)
+        self.assertEqual((visa["opening"], visa["values"]), (-300.0, [0.0]))
+
+    def test_chart_filter_lists_types_groups_and_accounts(self):
+        chart_filter = net_worth_report(self.book, date(2026, 1, 1), date(2026, 2, 28))["chart_filter"]
+        self.assertEqual([t["key"] for t in chart_filter["types"]], ["asset", "liability"])
+        self.assertEqual(
+            [(g["id"], [a["id"] for a in g["accounts"]]) for g in chart_filter["groups"]],
+            [(self.bank_group.pk, [self.bank.pk]), (self.card_group.pk, [self.card.pk])],  # assets first
+        )
+
+    def test_page_renders_the_chart_filter(self):
+        response = self.client.get(self.url("net_worth"), {"start_month": "2026-01", "end_month": "2026-02"})
+        self.assertContains(response, 'id="net-worth-filter"')
+        self.assertContains(response, 'value="type:liability"')
+        self.assertContains(response, f'value="account:{self.card.pk}"')
+        # A one-account group offers the account alone: its total is the same series.
+        self.assertNotContains(response, f'value="group:{self.card_group.pk}"')
+
     def test_composition_folds_a_long_tail(self):
         from .consolidated import _fold_side
 

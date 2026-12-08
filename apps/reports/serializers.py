@@ -194,9 +194,24 @@ class CompositionBandSerializer(serializers.Serializer):
     values = _money_list(help_text="Signed as the contribution to net worth (debts negative), aligned with `dates`.")
 
 
+class CompositionAccountSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    group_id = serializers.IntegerField()
+    group = serializers.CharField(source="group_name")
+    type = serializers.ChoiceField(choices=["asset", "liability"])
+    opening = _money(help_text="Balance the day before the range starts, signed like `values`.")
+    values = _money_list(help_text="Month-end balance, signed as the contribution to net worth, aligned with `dates`.")
+
+
 class CompositionSerializer(serializers.Serializer):
     dates = serializers.ListField(child=serializers.DateField(), source="labels")
     bands = CompositionBandSerializer(many=True, source="groups")
+    accounts = CompositionAccountSerializer(
+        many=True,
+        help_text="Every asset and liability account with a balance in the range or the day before it, in "
+        "chart-of-accounts order (assets first). Unfolded: each band is a group of these, or a tail of groups.",
+    )
 
 
 class NetWorthReportSerializer(serializers.Serializer):

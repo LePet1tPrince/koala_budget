@@ -17,6 +17,15 @@ class ReportsPage(BasePage):
     # Navigation
     # ------------------------------------------------------------------
 
+    def net_worth_path(self, book) -> str:
+        return f"{book.base_url}reports/net-worth/"
+
+    def goto_net_worth(self, book, query: str = ""):
+        self.goto(
+            self.net_worth_path(book) + (f"?{query}" if query else ""),
+            wait_for="[data-testid='net-worth-report']",
+        )
+
     def goto_spending(self, book, query: str = ""):
         self.goto(
             self.spending_path(book) + (f"?{query}" if query else ""),
@@ -68,3 +77,25 @@ class ReportsPage(BasePage):
 
     def has_export_btn(self) -> bool:
         return self.page.locator("[data-testid='export-csv-btn']").is_visible()
+
+    # ------------------------------------------------------------------
+    # Net Worth chart
+    # ------------------------------------------------------------------
+
+    def chart_filter_values(self) -> list[str]:
+        """The `value` of every option in the Net Worth chart's Show filter."""
+        return self.page.locator("[data-testid='net-worth-filter'] option").evaluate_all(
+            "options => options.map(o => o.value)"
+        )
+
+    def choose_chart_filter(self, value: str):
+        self.page.locator("[data-testid='net-worth-filter']").select_option(value)
+
+    def chart_filter_value(self) -> str:
+        return self.page.locator("[data-testid='net-worth-filter']").input_value()
+
+    def wait_for_chart_labels(self) -> str:
+        """Once the chart has drawn, which change-label tier it drew: figure / compact / arrow / none."""
+        chart = self.page.locator("[data-testid='net-worth-composition-chart'][data-change-labels]")
+        chart.wait_for(timeout=15_000)
+        return chart.get_attribute("data-change-labels")

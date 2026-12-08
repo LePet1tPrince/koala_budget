@@ -61,6 +61,7 @@ export * from './CoaRequest';
 export * from './CoaSection';
 export * from './CompletedStatement';
 export * from './Composition';
+export * from './CompositionAccount';
 export * from './CompositionBand';
 export * from './Condition';
 export * from './ConditionFieldEnum';

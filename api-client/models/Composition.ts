@@ -13,6 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
+import type { CompositionAccount } from './CompositionAccount';
+import {
+    CompositionAccountFromJSON,
+    CompositionAccountFromJSONTyped,
+    CompositionAccountToJSON,
+    CompositionAccountToJSONTyped,
+} from './CompositionAccount';
 import type { CompositionBand } from './CompositionBand';
 import {
     CompositionBandFromJSON,
@@ -39,6 +46,12 @@ export interface Composition {
      * @memberof Composition
      */
     bands: Array<CompositionBand>;
+    /**
+     * Every asset and liability account with a balance in the range or the day before it, in chart-of-accounts order (assets first). Unfolded: each band is a group of these, or a tail of groups.
+     * @type {Array<CompositionAccount>}
+     * @memberof Composition
+     */
+    accounts: Array<CompositionAccount>;
 }
 
 /**
@@ -47,6 +60,7 @@ export interface Composition {
 export function instanceOfComposition(value: object): value is Composition {
     if (!('dates' in value) || value['dates'] === undefined) return false;
     if (!('bands' in value) || value['bands'] === undefined) return false;
+    if (!('accounts' in value) || value['accounts'] === undefined) return false;
     return true;
 }
 
@@ -62,6 +76,7 @@ export function CompositionFromJSONTyped(json: any, ignoreDiscriminator: boolean
         
         'dates': json['dates'],
         'bands': ((json['bands'] as Array<any>).map(CompositionBandFromJSON)),
+        'accounts': ((json['accounts'] as Array<any>).map(CompositionAccountFromJSON)),
     };
 }
 
@@ -78,6 +93,7 @@ export function CompositionFromJSONTyped(json: any, ignoreDiscriminator: boolean
         
         'dates': value['dates'],
         'bands': ((value['bands'] as Array<any>).map(CompositionBandToJSON)),
+        'accounts': ((value['accounts'] as Array<any>).map(CompositionAccountToJSON)),
     };
 }
 

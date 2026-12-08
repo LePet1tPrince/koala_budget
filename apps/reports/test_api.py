@@ -102,6 +102,13 @@ class NetWorthApiTest(ReportsApiTestCase):
         self.assertEqual(data["trend"][2]["net_worth"], "-42.00")
         self.assertEqual(len(data["composition"]["dates"]), 6)
         self.assertEqual(data["stats"]["num_months"], 6)
+        # The chart filter's per-account series: ids, the group, signed month-ends and the opening.
+        account = next(a for a in data["composition"]["accounts"] if a["id"] == self.a.chequing.id)
+        self.assertEqual(
+            (account["group_id"], account["type"], account["opening"]),
+            (self.a.chequing.account_group_id, "asset", "0.00"),
+        )
+        self.assertEqual(account["values"][2], "-42.00")
         self.assertNotIn(MARK_B, response.content.decode())
 
     def test_never_runs_past_today(self):

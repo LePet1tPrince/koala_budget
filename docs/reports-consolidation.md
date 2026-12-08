@@ -139,16 +139,24 @@ strip (≤4), one hero visual, one table. Sub-views are one toggle deep.
 - Control: month range, default last 12 months. Balances are as of the range end
   (today, if the range reaches it).
 - Stats: Net worth · Change over period (%) · Assets · Liabilities (debt ratio).
-- Hero, two views of one chart card:
-  - **By group** (default): diverging stacked area. Each account group is a band
-    signed by its effect on net worth — assets stack up from zero, debts down —
-    and the net-worth line runs through; every month the bands sum exactly to the
-    line. A group that crosses zero (overdraft, card in credit) is split by sign
-    and the part on the unexpected side is **hatched**; legend and tooltip still
-    treat it as one group. At most 5 asset bands and 3 debt bands (tail folds into
-    "Other assets"/"Other debts"); hue order per side validated with the dataviz
-    palette checker in light and dark (`net-worth-composition-chart.js` header).
-  - **Totals**: assets/liabilities bars + net-worth line (the old chart).
+- Hero: one chart card, a diverging **stacked bar** per month-end. Each segment is
+  signed by its effect on net worth — assets stack up from zero, debts down — and
+  a line marks the total wherever both sides are drawn. A group or account that
+  crosses zero (overdraft, card in credit) is split by sign and the part on the
+  unexpected side is **hatched**; legend and tooltip still treat it as one. At most
+  5 asset and 3 debt segments (tail folds into "Other assets"/"Other debts", or
+  "Other accounts" inside a group); hue order per side validated with the dataviz
+  palette checker in light and dark (`net-worth-composition-chart.js` header).
+  - **Show** filter (`<select>` in the card, `?show=` in the URL so the month picker
+    keeps it): net worth (all), an account type, a group (when it has 2+ accounts),
+    or one account. A segment keeps its colour across filters.
+  - **Change labels**: above each bar, the selection's change from the month before
+    (the first bar's from the day before the range, from `composition.accounts[].opening`),
+    signed as its effect on net worth. One tier for every bar, the richest that fits
+    the bar's slot: arrow beside `+$1,235` → arrow over `+$1.2K` → green/red arrow
+    alone → none. The canvas carries the drawn tier in `data-change-labels`.
+  - The old **Totals** view (assets/liabilities bars + line) is gone: the stacked
+    bar's top, bottom and line show the same figures.
 - Table: assets and liabilities by group, **Start / End / Change** per account,
   group and section; Net worth row in the footer.
 
@@ -229,7 +237,7 @@ Repoint these links first (old → new):
 | tests: `apps/budget/test_unassigned.py`, `test_goals_envelopes.py`, `apps/books/tests/test_books.py`, `apps/accounts/tests.py` | old names | new names (the `budget_vs_actual` tests in `test_goals_envelopes.py` / `test_books.py` cover future-income hiding: port them to the budget page) |
 
 Keep these JS entries — the new reports use them: `cash-flow-chart`,
-`income-statement-sankey`, `net-worth-chart`, `net-worth-composition-chart`,
+`income-statement-sankey`, `net-worth-composition-chart`,
 `dollar-map-chart`, `ReportsDateRangePicker`, `NetWorthTrendMonthPicker`. Safe
 to drop with the old reports: `expense-trend-chart`, `balance-composition-chart`,
 `goal-progress-chart`. `ReportService.get_balance_composition_data` stays (the

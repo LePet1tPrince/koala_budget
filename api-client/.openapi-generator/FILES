@@ -82,6 +82,7 @@ models/CoaRequest.ts
 models/CoaSection.ts
 models/CompletedStatement.ts
 models/Composition.ts
+models/CompositionAccount.ts
 models/CompositionBand.ts
 models/Condition.ts
 models/ConditionFieldEnum.ts
