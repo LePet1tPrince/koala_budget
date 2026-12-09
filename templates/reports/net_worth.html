@@ -18,10 +18,21 @@
         {% blocktranslate with start=start_date|date:"M j, Y" end=end_date|date:"M j, Y" trimmed %}
           {{ start }} – {{ end }}
         {% endblocktranslate %}
+        {% if filtered %}
+        <span data-testid="net-worth-filtered">·
+          {% blocktranslate with count=selected_account_ids|length total=account_choices|length trimmed %}
+            {{ count }} of {{ total }} accounts
+          {% endblocktranslate %}
+        </span>
+        {% endif %}
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <div id="month-range-picker" data-start-month="{{ start_date|date:'Y-m' }}" data-end-month="{{ end_date|date:'Y-m' }}"></div>
+      {% if account_choices %}
+      {% comment %}Filled by NetWorthAccountPicker.jsx; the placeholder holds the row's height until it mounts.{% endcomment %}
+      <div id="net-worth-account-picker" data-testid="net-worth-account-picker" class="min-h-8"></div>
+      {% endif %}
       <a href="{% url 'reports:export_balance_sheet' request.team.slug request.book.slug %}?{{ export_qs }}" class="btn btn-outline btn-sm" data-testid="export-csv-btn">
         {% icon "download" class="inline-block shrink-0 w-4 h-4 mr-2" %}
         {% translate "Export CSV" %}
@@ -65,26 +76,16 @@
     </div>
   </div>
 
-  {% if trend %}
-  <div class="rounded-box border border-base-300 p-4 mb-4" x-data="{ view: '{% if composition_data %}groups{% else %}totals{% endif %}' }">
-    {% if composition_data %}
-    <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
-      <p class="text-xs text-base-content/70 flex-1 min-w-0" x-show="view === 'groups'">
-        {% translate "What you own stacks up from zero, what you owe stacks down from it; the line is net worth. Hatched: an account on the other side of zero, like an overdraft or a card in credit." %}
-      </p>
-      <p class="text-xs text-base-content/70 flex-1 min-w-0" x-show="view === 'totals'" style="display: none;">{% translate "Assets and liabilities each month, with net worth." %}</p>
-      <div class="join" data-testid="net-worth-view-toggle">
-        <button type="button" class="btn btn-xs join-item" :class="view === 'groups' ? 'btn-active' : ''" @click="view = 'groups'" data-testid="net-worth-view-groups">{% translate "By group" %}</button>
-        <button type="button" class="btn btn-xs join-item" :class="view === 'totals' ? 'btn-active' : ''" @click="view = 'totals'" data-testid="net-worth-view-totals">{% translate "Totals" %}</button>
-      </div>
-    </div>
-    <div class="w-full" style="height: 340px;" x-show="view === 'groups'">
+  {% if composition_data %}
+  <div class="rounded-box border border-base-300 p-4 mb-4" data-testid="net-worth-chart-card">
+    <p class="text-xs text-base-content/70 mb-2">
+      {% translate "Month-end balances: what you own stacks up from zero, what you owe down from it; the line is the total. Above each bar: the change from the month before, as its effect on net worth (an arrow alone when the figure doesn't fit). Hatched: an account on the other side of zero, like an overdraft or a card in credit." %}
+    </p>
+    <div class="w-full" style="height: 360px;">
       <canvas id="net-worth-composition-chart" class="w-full h-full" data-testid="net-worth-composition-chart"
-              role="img" aria-label="{% translate 'Net worth by account group, stacked above and below zero' %}"></canvas>
-    </div>
-    {% endif %}
-    <div class="w-full" style="height: 300px;{% if composition_data %} display: none;{% endif %}" x-show="view === 'totals'">
-      <canvas id="net-worth-chart" class="w-full h-full" data-testid="net-worth-report-chart"></canvas>
+              role="img" aria-label="{% translate 'Month-end balances, stacked above and below zero' %}"
+              data-other-label="{% translate 'Other accounts' %}"
+              data-change-label="{% translate 'Change from previous month' %}"></canvas>
     </div>
   </div>
   {% endif %}
@@ -155,9 +156,10 @@
 {% block page_js %}
 {% vite_react_refresh %}
 {% vite_asset 'assets/javascript/reports/NetWorthTrendMonthPicker.jsx' %}
-{% if trend %}
-{% comment %}Both charts draw from the embedded `GET …/reports/api/net-worth/` body for this page's months (net-worth-report.js).{% endcomment %}
+{% if account_choices %}
+{% comment %}The account picker and the chart read the embedded `GET …/reports/api/net-worth/` body for this page's months and accounts.{% endcomment %}
 {{ report_json|json_script:'net-worth-report-data' }}
-{% vite_asset 'assets/javascript/reports/net-worth-report.js' %}
+{% vite_asset 'assets/javascript/reports/NetWorthAccountPicker.jsx' %}
+{% if composition_data %}{% vite_asset 'assets/javascript/reports/net-worth-report.js' %}{% endif %}
 {% endif %}
 {% endblock %}

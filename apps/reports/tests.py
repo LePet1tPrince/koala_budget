@@ -547,6 +547,16 @@ class BalanceCompositionTest(TestCase):
         self.assertEqual(len(data["liability_groups"]), 1)
         self.assertEqual(data["liability_groups"][0]["name"], "Cards")
         self.assertEqual(data["liability_groups"][0]["values"], [200.0, 200.0])
+        # Per account too, in chart-of-accounts order (assets first), with the balance before the range.
+        accounts = [(a["name"], a["type"], a["opening"], a["values"]) for a in data["accounts"]]
+        self.assertEqual(
+            accounts,
+            [
+                ("Checking", "asset", 1000.0, [800.0, 700.0]),
+                ("Brokerage", "asset", 0.0, [400.0, 500.0]),
+                ("Visa", "liability", 0.0, [200.0, 200.0]),
+            ],
+        )
 
     def test_composition_drops_zero_groups_and_sorts_by_final_balance(self):
         self._entry(date(2024, 1, 10), self.bank, self.equity, Decimal("100.00"))

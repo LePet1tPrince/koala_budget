@@ -20,6 +20,13 @@ import {
     CompositionToJSON,
     CompositionToJSONTyped,
 } from './Composition';
+import type { AccountChoice } from './AccountChoice';
+import {
+    AccountChoiceFromJSON,
+    AccountChoiceFromJSONTyped,
+    AccountChoiceToJSON,
+    AccountChoiceToJSONTyped,
+} from './AccountChoice';
 import type { NetWorthStats } from './NetWorthStats';
 import {
     NetWorthStatsFromJSON,
@@ -43,7 +50,8 @@ import {
 } from './NetWorthSection';
 
 /**
- * Net Worth over a range: balances at its start and end by section/group/account, the trend, the composition.
+ * Net Worth over a range: balances at its start and end by section/group/account, the trend, the composition --
+ * all of them counting only the selected accounts (`selected_account_ids`).
  * @export
  * @interface NetWorthReport
  */
@@ -84,6 +92,18 @@ export interface NetWorthReport {
      * @memberof NetWorthReport
      */
     composition: Composition | null;
+    /**
+     * Every asset and liability account with a balance in the range or the day before it, in chart-of-accounts order: what `accounts` / `hide` pick from.
+     * @type {Array<AccountChoice>}
+     * @memberof NetWorthReport
+     */
+    accountChoices: Array<AccountChoice>;
+    /**
+     * The choices this report counts: every one unless `accounts` or `hide` narrowed it.
+     * @type {Array<number>}
+     * @memberof NetWorthReport
+     */
+    selectedAccountIds: Array<number>;
 }
 
 /**
@@ -96,6 +116,8 @@ export function instanceOfNetWorthReport(value: object): value is NetWorthReport
     if (!('sections' in value) || value['sections'] === undefined) return false;
     if (!('trend' in value) || value['trend'] === undefined) return false;
     if (!('composition' in value) || value['composition'] === undefined) return false;
+    if (!('accountChoices' in value) || value['accountChoices'] === undefined) return false;
+    if (!('selectedAccountIds' in value) || value['selectedAccountIds'] === undefined) return false;
     return true;
 }
 
@@ -115,6 +137,8 @@ export function NetWorthReportFromJSONTyped(json: any, ignoreDiscriminator: bool
         'sections': ((json['sections'] as Array<any>).map(NetWorthSectionFromJSON)),
         'trend': ((json['trend'] as Array<any>).map(NetWorthPointFromJSON)),
         'composition': CompositionFromJSON(json['composition']),
+        'accountChoices': ((json['account_choices'] as Array<any>).map(AccountChoiceFromJSON)),
+        'selectedAccountIds': json['selected_account_ids'],
     };
 }
 
@@ -135,6 +159,8 @@ export function NetWorthReportFromJSONTyped(json: any, ignoreDiscriminator: bool
         'sections': ((value['sections'] as Array<any>).map(NetWorthSectionToJSON)),
         'trend': ((value['trend'] as Array<any>).map(NetWorthPointToJSON)),
         'composition': CompositionToJSON(value['composition']),
+        'account_choices': ((value['accountChoices'] as Array<any>).map(AccountChoiceToJSON)),
+        'selected_account_ids': value['selectedAccountIds'],
     };
 }
 

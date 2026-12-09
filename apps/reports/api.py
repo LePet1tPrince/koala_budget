@@ -19,6 +19,7 @@ from apps.utils.months import add_months
 
 from .consolidated import (
     COLUMN_LABELS,
+    AccountSelection,
     column_periods,
     net_worth_report,
     period_bounds,
@@ -121,6 +122,17 @@ def spending_payload(report, start_date, end_date, chosen, offered):
 NET_WORTH_PARAMETERS = [
     month_parameter("start_month", description="First month of the range, as YYYY-MM (with end_month)."),
     month_parameter("end_month", description="Last month of the range, as YYYY-MM (with start_month)."),
+    OpenApiParameter(
+        "accounts",
+        OpenApiTypes.STR,
+        description="Count only these asset/liability accounts: ids separated by commas (not with hide).",
+    ),
+    OpenApiParameter(
+        "hide",
+        OpenApiTypes.STR,
+        description="Count every asset/liability account but these, including ones that appear later: ids "
+        "separated by commas (not with accounts).",
+    ),
 ]
 
 
@@ -129,7 +141,8 @@ class NetWorthReportView(BookAPIView):
     Net Worth: what you own and owe at the end of a range of whole months and what
     changed since its start, by section, group and account; the month-end trend and
     composition. The range defaults to the book's report timeframe, else the last 12
-    months; it never runs past today.
+    months; it never runs past today. `accounts` or `hide` narrows every figure to a
+    selection of asset/liability accounts (`account_choices` lists them).
     """
 
     @extend_schema(
@@ -152,7 +165,9 @@ class NetWorthReportView(BookAPIView):
         if start_date > end_date:
             start_date = end_date.replace(day=1)
 
-        return Response(net_worth_payload(net_worth_report(self.book, start_date, end_date), start_date, end_date))
+        selection = AccountSelection.from_ids(query.validated_data.get("accounts"), query.validated_data.get("hide"))
+        report = net_worth_report(self.book, start_date, end_date, selection)
+        return Response(net_worth_payload(report, start_date, end_date))
 
 
 def net_worth_payload(report, start_date, end_date):

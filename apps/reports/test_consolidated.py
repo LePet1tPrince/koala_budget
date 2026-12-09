@@ -22,7 +22,7 @@ from apps.teams.roles import ROLE_ADMIN
 from apps.users.models import CustomUser
 from apps.utils.months import add_months
 
-from .consolidated import bucket_for, net_worth_report, spending_report
+from .consolidated import AccountSelection, bucket_for, net_worth_report, spending_report
 
 
 class ConsolidatedReportsBase(TestCase):
@@ -255,13 +255,127 @@ class NetWorthReportTest(ConsolidatedReportsBase):
         card = next(g for g in composition["groups"] if g["name"] == "Zq Cards")
         self.assertEqual(card["values"], [0.0, -300.0, 200.0])
 
+    def test_composition_accounts_are_signed_with_an_opening(self):
+        composition = net_worth_report(self.book, date(2026, 1, 1), date(2026, 2, 28))["composition_data"]
+        by_id = {a["id"]: a for a in composition["accounts"]}
+        checking, visa = by_id[self.bank.pk], by_id[self.card.pk]
+        self.assertEqual((checking["type"], checking["group_id"]), ("asset", self.bank_group.pk))
+        self.assertEqual((checking["opening"], checking["values"]), (1000.0, [4000.0, 4000.0]))
+        self.assertEqual((visa["opening"], visa["values"]), (0.0, [0.0, -300.0]))  # owed: negative
+        # Accounts sum to net worth each month, and their openings to the day before the range.
+        report = net_worth_report(self.book, date(2026, 1, 1), date(2026, 2, 28))
+        for month, point in enumerate(report["trend"]):
+            self.assertAlmostEqual(sum(a["values"][month] for a in composition["accounts"]), float(point["net_worth"]))
+        self.assertEqual(sum(a["opening"] for a in composition["accounts"]), float(report["stats"]["start_net_worth"]))
+
+    def test_composition_keeps_an_account_that_closes_at_the_range_start(self):
+        # Paid off before the range: no balance in it, but its first month still changed from 300 owed.
+        self.post(date(2025, 12, 1), self.food, self.card, "300.00")
+        self.post(date(2026, 1, 3), self.card, self.bank, "300.00")
+        composition = net_worth_report(self.book, date(2026, 1, 1), date(2026, 1, 31))["composition_data"]
+        visa = next(a for a in composition["accounts"] if a["id"] == self.card.pk)
+        self.assertEqual((visa["opening"], visa["values"]), (-300.0, [0.0]))
+
+    def test_account_choices_list_every_account_whatever_the_selection(self):
+        report = net_worth_report(
+            self.book, date(2026, 1, 1), date(2026, 2, 28), AccountSelection.from_ids(hide=[self.card.pk])
+        )
+        self.assertEqual(
+            [(c["id"], c["group_id"], c["type"]) for c in report["account_choices"]],
+            [(self.bank.pk, self.bank_group.pk, "asset"), (self.card.pk, self.card_group.pk, "liability")],
+        )
+        self.assertEqual(report["selected_account_ids"], [self.bank.pk])
+
+    def test_a_selection_narrows_every_figure(self):
+        # Without the card: what you own alone.
+        report = net_worth_report(
+            self.book, date(2026, 1, 1), date(2026, 2, 28), AccountSelection.from_ids(hide=[self.card.pk])
+        )
+        assets, liabilities = report["sections"]
+        self.assertEqual(liabilities["groups"], [])
+        self.assertEqual(assets["end"], Decimal("4000.00"))
+        stats = report["stats"]
+        self.assertEqual((stats["net_worth"], stats["start_net_worth"]), (Decimal("4000.00"), Decimal("1000.00")))
+        self.assertEqual((stats["liabilities"], stats["debt_ratio"]), (Decimal("0"), Decimal("0")))
+        self.assertEqual([p["net_worth"] for p in report["trend"]], [Decimal("4000.00"), Decimal("4000.00")])
+        composition = report["composition_data"]
+        self.assertEqual([g["name"] for g in composition["groups"]], ["Zq Bank"])
+        self.assertEqual([a["id"] for a in composition["accounts"]], [self.bank.pk])
+
+        # Only the card: what you owe alone.
+        report = net_worth_report(
+            self.book, date(2026, 1, 1), date(2026, 2, 28), AccountSelection.from_ids(accounts=[self.card.pk])
+        )
+        self.assertEqual(report["stats"]["net_worth"], Decimal("-300.00"))
+        self.assertEqual(report["sections"][0]["groups"], [])
+        self.assertEqual([p["liabilities"] for p in report["trend"]], [Decimal("0"), Decimal("300.00")])
+
+    def test_positions_do_not_move_with_the_selection(self):
+        house_group = AccountGroup.objects.create(book=self.book, name="Zq Property", account_type=ACCOUNT_TYPE_ASSET)
+        house = Account.objects.create(book=self.book, name="Zq House", account_group=house_group)
+        savings = Account.objects.create(book=self.book, name="Zq Savings", account_group=self.bank_group)
+        self.post(date(2026, 1, 2), house, self.salary, "90000.00")
+        self.post(date(2026, 1, 3), savings, self.salary, "50.00")
+
+        def positions(selection):
+            composition = net_worth_report(self.book, date(2026, 1, 1), date(2026, 2, 28), selection)[
+                "composition_data"
+            ]
+            bands = {g["name"]: g["position"] for g in composition["groups"]}
+            accounts = {a["name"]: a["position"] for a in composition["accounts"]}
+            return bands, accounts
+
+        bands, accounts = positions(AccountSelection())
+        self.assertEqual(bands, {"Zq Property": 0, "Zq Bank": 1, "Zq Cards": 0})
+        self.assertEqual((accounts["Zq Checking"], accounts["Zq Savings"]), (0, 1))
+        # Without the house the bank keeps its place, so its colour.
+        bands, accounts = positions(AccountSelection.from_ids(hide=[house.pk, self.bank.pk]))
+        self.assertEqual(bands, {"Zq Bank": 1, "Zq Cards": 0})
+        self.assertEqual(accounts["Zq Savings"], 1)
+
+    def test_selection_params(self):
+        self.assertEqual(AccountSelection.from_params({"hide": "6,2"}).query(), {"hide": "2,6"})
+        self.assertEqual(AccountSelection.from_params({"accounts": "3"}).query(), {"accounts": "3"})
+        everything = AccountSelection.from_params({"hide": "house"})  # malformed: counts everything
+        self.assertTrue(everything.counts_everything)
+        self.assertIn(99, everything)
+        self.assertNotIn(6, AccountSelection.from_params({"hide": "6"}))
+
+    def test_page_counts_the_selection(self):
+        response = self.client.get(
+            self.url("net_worth"), {"start_month": "2026-01", "end_month": "2026-02", "hide": str(self.card.pk)}
+        )
+        self.assertContains(response, 'id="net-worth-account-picker"')
+        self.assertContains(response, 'data-testid="net-worth-filtered"')
+        self.assertEqual(response.context["stats"]["net_worth"], Decimal("4000.00"))
+        self.assertNotContains(response, "Zq Visa</a>")  # the balance sheet drops it
+        self.assertContains(response, f"hide={self.card.pk}")  # the CSV export link keeps it
+
+        response = self.client.get(self.url("net_worth"), {"start_month": "2026-01", "end_month": "2026-02"})
+        self.assertNotContains(response, 'data-testid="net-worth-filtered"')
+
+    def test_export_narrowed_to_the_selection(self):
+        response = self.client.get(
+            self.url("export_balance_sheet"), {"as_of_date": "2026-02-28", "hide": str(self.card.pk)}
+        )
+        body = response.content.decode()
+        self.assertIn("Selected accounts only", body)
+        self.assertNotIn("Zq Visa", body)
+        self.assertNotIn("EQUITY", body)
+        self.assertIn(",Net Worth,4000.00", body)
+
+        body = self.client.get(self.url("export_balance_sheet"), {"as_of_date": "2026-02-28"}).content.decode()
+        self.assertIn("Zq Visa", body)
+        self.assertIn("EQUITY", body)
+
     def test_composition_folds_a_long_tail(self):
         from .consolidated import _fold_side
 
-        series = [{"name": f"G{i}", "values": [float(i)]} for i in range(1, 8)]
+        series = [{"id": i, "name": f"G{i}", "values": [float(i)]} for i in range(1, 8)]
         folded = _fold_side(series, 5, "Other")
         self.assertEqual([g["name"] for g in folded], ["G7", "G6", "G5", "G4", "Other"])
         self.assertEqual(folded[-1]["values"], [6.0])  # 1 + 2 + 3
+        self.assertEqual((folded[0]["group_ids"], folded[-1]["group_ids"]), ([7], [3, 2, 1]))
 
     def test_end_matches_the_balance_sheet(self):
         from .services import ReportService

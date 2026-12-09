@@ -28,6 +28,7 @@ models/AcceptedInvitation.ts
 models/Account.ts
 models/AccountActivity.ts
 models/AccountCharts.ts
+models/AccountChoice.ts
 models/AccountGroup.ts
 models/AccountTypeEnum.ts
 models/ActivityAccountRef.ts
@@ -82,6 +83,7 @@ models/CoaRequest.ts
 models/CoaSection.ts
 models/CompletedStatement.ts
 models/Composition.ts
+models/CompositionAccount.ts
 models/CompositionBand.ts
 models/Condition.ts
 models/ConditionFieldEnum.ts

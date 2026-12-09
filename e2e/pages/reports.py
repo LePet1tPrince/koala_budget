@@ -17,6 +17,15 @@ class ReportsPage(BasePage):
     # Navigation
     # ------------------------------------------------------------------
 
+    def net_worth_path(self, book) -> str:
+        return f"{book.base_url}reports/net-worth/"
+
+    def goto_net_worth(self, book, query: str = ""):
+        self.goto(
+            self.net_worth_path(book) + (f"?{query}" if query else ""),
+            wait_for="[data-testid='net-worth-report']",
+        )
+
     def goto_spending(self, book, query: str = ""):
         self.goto(
             self.spending_path(book) + (f"?{query}" if query else ""),
@@ -68,3 +77,41 @@ class ReportsPage(BasePage):
 
     def has_export_btn(self) -> bool:
         return self.page.locator("[data-testid='export-csv-btn']").is_visible()
+
+    # ------------------------------------------------------------------
+    # Net Worth chart
+    # ------------------------------------------------------------------
+
+    def account_picker_label(self) -> str:
+        trigger = self.page.locator("[data-testid='net-worth-account-picker-trigger']")
+        trigger.wait_for(timeout=15_000)
+        return trigger.inner_text().strip()
+
+    def open_account_picker(self):
+        self.page.locator("[data-testid='net-worth-account-picker-trigger']").click()
+        self.page.locator("[data-testid='net-worth-account-picker-panel']").wait_for()
+
+    def pick(self, key: str):
+        """Toggle one row of the open picker: `type-asset`, `group-<id>` or `account-<id>`."""
+        self.page.locator(f"[data-testid='pick-{key}']").click()
+
+    def is_picked(self, key: str) -> bool:
+        return self.page.locator(f"[data-testid='pick-{key}']").is_checked()
+
+    def apply_account_picker(self):
+        """Apply reloads the page with the new selection."""
+        with self.page.expect_navigation():
+            self.page.locator("[data-testid='net-worth-account-picker-panel'] [data-testid='picker-apply']").click()
+        self.page.locator("[data-testid='net-worth-report']").wait_for()
+
+    def net_worth_value(self) -> str:
+        return self.page.locator("[data-testid='net-worth-value']").inner_text().strip()
+
+    def balance_sheet_text(self) -> str:
+        return self.page.locator("[data-testid='net-worth-report-table']").inner_text()
+
+    def wait_for_chart_labels(self) -> str:
+        """Once the chart has drawn, which change-label tier it drew: figure / compact / arrow / none."""
+        chart = self.page.locator("[data-testid='net-worth-composition-chart'][data-change-labels]")
+        chart.wait_for(timeout=15_000)
+        return chart.get_attribute("data-change-labels")
