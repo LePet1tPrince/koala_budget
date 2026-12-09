@@ -7,12 +7,13 @@ statement cell's is the same account on that column's `periods[i]` dates.
 """
 
 from django.utils.translation import gettext_lazy as _
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.accounts.serializers import DateRangeQuerySerializer
 from apps.api.base import MonthField
 
-from .consolidated import COLUMN_PERIODS
+from .consolidated import COLUMN_PERIODS, parse_id_list
 
 COLUMN_CHOICES = ["total", *COLUMN_PERIODS]
 NET_WORTH_SECTION_KEYS = ["assets", "liabilities"]
@@ -130,11 +131,35 @@ class SpendingReportSerializer(serializers.Serializer):
 # --- Net Worth -------------------------------------------------------------------
 
 
+@extend_schema_field({"type": "string", "pattern": r"^[0-9]+(,[0-9]+)*$", "example": "3,14"})
+class IdListField(serializers.Field):
+    """Ids as `3,14,15` on the wire, a list of ints in Python."""
+
+    default_error_messages = {"invalid": _("Enter account ids separated by commas, like 3,14.")}
+
+    def to_internal_value(self, data):
+        ids = parse_id_list(data)
+        if ids is None:
+            self.fail("invalid")
+        return ids
+
+    def to_representation(self, value):
+        return ",".join(str(i) for i in value)
+
+
 class NetWorthQuerySerializer(serializers.Serializer):
-    """`?start_month=&end_month=` (YYYY-MM, both or neither; neither = the book's default range, else 12 months)."""
+    """
+    `?start_month=&end_month=` (YYYY-MM, both or neither; neither = the book's default range, else 12 months),
+    and at most one of `?accounts=` / `?hide=`.
+    """
 
     start_month = MonthField(required=False)
     end_month = MonthField(required=False)
+    accounts = IdListField(required=False, help_text="Count only these asset/liability accounts.")
+    hide = IdListField(
+        required=False,
+        help_text="Count every asset/liability account but these, including ones that appear later.",
+    )
 
     def validate(self, attrs):
         start, end = attrs.get("start_month"), attrs.get("end_month")
@@ -142,6 +167,8 @@ class NetWorthQuerySerializer(serializers.Serializer):
             raise serializers.ValidationError(_("Give both start_month and end_month, or neither."))
         if start is not None and start > end:
             raise serializers.ValidationError({"end_month": [_("The end month is before the start month.")]})
+        if "accounts" in attrs and "hide" in attrs:
+            raise serializers.ValidationError(_("Give accounts or hide, not both."))
         return attrs
 
 
@@ -188,10 +215,20 @@ class NetWorthPointSerializer(serializers.Serializer):
     liabilities = _money()
 
 
+ACCOUNT_SIDE_CHOICES = ["asset", "liability"]
+
+
 class CompositionBandSerializer(serializers.Serializer):
     name = serializers.CharField(help_text="An account group, or “Other assets” / “Other debts” for a folded tail.")
-    type = serializers.ChoiceField(choices=["asset", "liability"])
-    values = _money_list(help_text="Signed as the contribution to net worth (debts negative), aligned with `dates`.")
+    type = serializers.ChoiceField(choices=ACCOUNT_SIDE_CHOICES)
+    values = _money_list(
+        help_text="The selected accounts' month-end balance, signed as the contribution to net worth (debts "
+        "negative), aligned with `dates`."
+    )
+    group_ids = serializers.ListField(child=serializers.IntegerField(), help_text="The account groups it covers.")
+    position = serializers.IntegerField(
+        help_text="Its place on its side among every account's bands, largest first, whatever the selection."
+    )
 
 
 class CompositionAccountSerializer(serializers.Serializer):
@@ -199,23 +236,40 @@ class CompositionAccountSerializer(serializers.Serializer):
     name = serializers.CharField()
     group_id = serializers.IntegerField()
     group = serializers.CharField(source="group_name")
-    type = serializers.ChoiceField(choices=["asset", "liability"])
+    type = serializers.ChoiceField(choices=ACCOUNT_SIDE_CHOICES)
     opening = _money(help_text="Balance the day before the range starts, signed like `values`.")
     values = _money_list(help_text="Month-end balance, signed as the contribution to net worth, aligned with `dates`.")
+    position = serializers.IntegerField(
+        help_text="Its place in its group, largest first, whatever the selection; past the side's band limit "
+        "the tail shares the last place."
+    )
 
 
 class CompositionSerializer(serializers.Serializer):
     dates = serializers.ListField(child=serializers.DateField(), source="labels")
-    bands = CompositionBandSerializer(many=True, source="groups")
+    bands = CompositionBandSerializer(
+        many=True, source="groups", help_text="Bands with a selected account and a balance, assets first."
+    )
     accounts = CompositionAccountSerializer(
         many=True,
-        help_text="Every asset and liability account with a balance in the range or the day before it, in "
-        "chart-of-accounts order (assets first). Unfolded: each band is a group of these, or a tail of groups.",
+        help_text="The selected accounts with a balance in the range or the day before it, in chart-of-accounts "
+        "order (assets first). Unfolded: each band is a group of these, or a tail of groups.",
     )
 
 
+class AccountChoiceSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    group_id = serializers.IntegerField()
+    group = serializers.CharField(source="group_name")
+    type = serializers.ChoiceField(choices=ACCOUNT_SIDE_CHOICES)
+
+
 class NetWorthReportSerializer(serializers.Serializer):
-    """Net Worth over a range: balances at its start and end by section/group/account, the trend, the composition."""
+    """
+    Net Worth over a range: balances at its start and end by section/group/account, the trend, the composition --
+    all of them counting only the selected accounts (`selected_account_ids`).
+    """
 
     start_date = serializers.DateField()
     end_date = serializers.DateField(help_text="Never after today.")
@@ -224,4 +278,13 @@ class NetWorthReportSerializer(serializers.Serializer):
     trend = NetWorthPointSerializer(many=True)
     composition = CompositionSerializer(
         allow_null=True, source="composition_data", help_text="Month-end balance per group; null with no groups."
+    )
+    account_choices = AccountChoiceSerializer(
+        many=True,
+        help_text="Every asset and liability account with a balance in the range or the day before it, in "
+        "chart-of-accounts order: what `accounts` / `hide` pick from.",
+    )
+    selected_account_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="The choices this report counts: every one unless `accounts` or `hide` narrowed it.",
     )

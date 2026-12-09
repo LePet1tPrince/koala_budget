@@ -28,6 +28,7 @@ models/AcceptedInvitation.ts
 models/Account.ts
 models/AccountActivity.ts
 models/AccountCharts.ts
+models/AccountChoice.ts
 models/AccountGroup.ts
 models/AccountTypeEnum.ts
 models/ActivityAccountRef.ts

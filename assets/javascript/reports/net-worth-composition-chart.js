@@ -5,10 +5,12 @@
  * down from it -- so a bar's top is what you own, its bottom what you owe, and a
  * line marks their total wherever the two sides are both drawn.
  *
- * A filter (`#net-worth-filter`) narrows the chart to an account type, a group or
- * one account. Above every bar sits the selection's change from the month before;
- * the label shrinks to fit the bar's slot -- arrow beside `+$1,235`, then arrow over
- * `+$1.2K`, then the coloured arrow alone, then nothing (`pickTier`).
+ * It draws the accounts the page's picker selected (the server sends only those):
+ * a segment per account group, or per account when they all sit in one group.
+ * Above every bar sits the selection's change from the month before, figure and
+ * arrow in the same green or red; the label shrinks to fit the bar's slot --
+ * arrow beside `+$1,235`, then arrow over `+$1.2K`, then the arrow alone, then
+ * nothing (`pickTier`).
  *
  * A group or account can cross zero (an overdrawn account, a card in credit):
  * its part on the unexpected side is its own dataset, stacked beyond the bands
@@ -18,8 +20,10 @@
  * both modes (adjacent segments, including the pair meeting at zero):
  *   light: #e34948 #4a3aa7 #e87ba4 | #2a78d6 #eb6834 #1baf7a #eda100 #008300
  *   dark:  #e66767 #9085e9 #d55181 | #3987e5 #d95926 #199e70 #c98500 #008300
- * (listed bottom → top). Each side folds its tail into "Other" to fit: the
- * server folds groups (5 asset bands, 3 debt bands), `foldAccounts` a group's accounts.
+ * (listed bottom → top). The server folds each side to fit (5 asset bands, 3 debt
+ * bands, a group's accounts the same) and gives each band and account a fixed
+ * `position`, ranked over every account, which is its hue: a selection never
+ * repaints what stays on the chart.
  */
 import Chart from 'chart.js/auto';
 import { formatMoney, formatMoneyShort, toCents } from '../common/amount';
@@ -86,65 +90,40 @@ const sumCents = (lists, length) => {
 };
 
 /**
- * A group's accounts as segments: the side's hue count at most, largest latest
- * balance first, the rest summed into one "Other" segment in the last hue.
+ * The stacked segments for the selected accounts (each {name, type, values, slot}):
+ * the server's bands when they span groups; when they sit in one group, its
+ * accounts, those sharing a position (a folded tail) summed as `otherName`.
  */
-function foldAccounts(accounts, otherName) {
-  const limit = (accounts[0].type === 'asset' ? ASSET_HUES : DEBT_HUES).light.length;
-  const ranked = [...accounts].sort((a, b) => Math.abs(b.values.at(-1)) - Math.abs(a.values.at(-1)));
-  const segments = ranked.map((account, slot) => ({ ...account, slot }));
-  if (segments.length <= limit) return segments;
-  const tail = segments.slice(limit - 1);
-  const other = sumCents(
-    tail.map((account) => account.values),
-    tail[0].values.length,
-  ).map((cents) => cents / 100);
-  return [
-    ...segments.slice(0, limit - 1),
-    { name: otherName, type: accounts[0].type, values: other, slot: limit - 1, members: tail.map((a) => a.id) },
-  ];
+function segmentsFor(model, otherName) {
+  if (new Set(model.accounts.map((account) => account.groupId)).size > 1) {
+    return model.bands.map((band) => ({ name: band.name, type: band.type, values: band.values, slot: band.position }));
+  }
+  const byPosition = new Map();
+  model.accounts.forEach((account) => {
+    byPosition.set(account.position, [...(byPosition.get(account.position) || []), account]);
+  });
+  return [...byPosition.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([position, members]) => ({
+      name: members.length === 1 ? members[0].name : otherName,
+      type: members[0].type,
+      slot: position,
+      values: sumCents(
+        members.map((account) => account.values),
+        model.labels.length,
+      ).map((cents) => cents / 100),
+    }))
+    .filter((segment) => segment.values.some((v) => v !== 0));
 }
 
-/**
- * What a filter value (`all`, `type:asset`, `group:7`, `account:12`) puts on the
- * chart: the stacked `segments` (each {name, type, values, slot}) and the
- * selection's month-end `totals` with the balance the month before (`opening`),
- * both from its accounts.
- */
-function selectionData(model, value, otherName) {
-  const [kind, key] = value.split(':');
-  let accounts = model.accounts;
-  let segments;
-  if (kind === 'type') {
-    accounts = accounts.filter((account) => account.type === key);
-    segments = model.bands.filter((band) => band.type === key);
-  } else if (kind === 'group' || kind === 'account') {
-    const id = Number(key);
-    const groupId = kind === 'group' ? id : model.accounts.find((account) => account.id === id)?.groupId;
-    const folded = foldAccounts(
-      model.accounts.filter((account) => account.groupId === groupId),
-      otherName,
-    );
-    if (kind === 'group') {
-      accounts = model.accounts.filter((account) => account.groupId === groupId);
-      segments = folded;
-    } else {
-      accounts = model.accounts.filter((account) => account.id === id);
-      // An account keeps the colour it has in its group's view.
-      const slot = folded.find((segment) => segment.id === id || segment.members?.includes(id))?.slot ?? 0;
-      segments = accounts.map((account) => ({ ...account, slot }));
-    }
-  } else {
-    segments = model.bands;
-  }
-  const length = model.labels.length;
+/** The selection's month-end totals and each month's change, from its accounts' balances (in cents). */
+function totalsFor(model) {
   const totals = sumCents(
-    accounts.map((account) => account.values),
-    length,
+    model.accounts.map((account) => account.values),
+    model.labels.length,
   );
-  const opening = accounts.reduce((cents, account) => cents + toCents(account.opening), 0);
+  const opening = model.accounts.reduce((cents, account) => cents + toCents(account.opening), 0);
   return {
-    segments,
     totals: totals.map((cents) => cents / 100),
     deltas: totals.map((cents, i) => (cents - (i === 0 ? opening : totals[i - 1])) / 100),
   };
@@ -291,6 +270,9 @@ function pickTier(ctx, deltas, slot) {
   return ARROW_WIDTH <= room ? { name: 'arrow', text: null } : null;
 }
 
+/** A change's colour: the theme's up / down, or muted ink for none. */
+const changeColor = (delta, state) => (delta > 0 ? state.up : delta < 0 ? state.down : state.ink);
+
 function drawArrow(ctx, x, bottom, delta, state) {
   ctx.beginPath();
   if (delta > 0) {
@@ -316,6 +298,17 @@ function drawArrow(ctx, x, bottom, delta, state) {
 /** The zero baseline over the bars, and each month's change from the month before above its bar. */
 const changeLabels = {
   id: 'netWorthChangeLabels',
+  afterInit(chart) {
+    // The tallest label's room goes between the legend and the plot; layout
+    // padding would sit above the legend, leaving labels to run into it.
+    const { legend } = chart;
+    if (!legend) return;
+    const fit = legend.fit;
+    legend.fit = function fitWithLabelRoom() {
+      fit.call(this);
+      if (this.options.display) this.height += TOP_ROOM;
+    };
+  },
   afterDatasetsDraw(chart) {
     const state = chart.$netWorth;
     if (!state) return;
@@ -360,7 +353,9 @@ const changeLabels = {
       const width = labelWidth(ctx, tier, delta);
       // Centred on the bar, but never past the canvas edge at either end.
       const left = Math.min(Math.max(centre - width / 2, 0), chart.width - width);
-      ctx.fillStyle = state.ink;
+      // The figure wears its arrow's colour; no change stays in muted ink.
+      ctx.fillStyle = changeColor(delta, state);
+      ctx.globalAlpha = delta === 0 ? 0.7 : 1;
       ctx.textAlign = 'left';
       if (tier.stacked) {
         ctx.fillText(text, left, bottom);
@@ -369,22 +364,19 @@ const changeLabels = {
         ctx.fillText(text, left + ARROW_WIDTH + ARROW_TEXT_GAP, bottom);
         drawArrow(ctx, left + ARROW_WIDTH / 2, bottom - 2, delta, state);
       }
+      ctx.globalAlpha = 1;
     });
     ctx.restore();
   },
 };
 
 /**
- * The Net Worth chart. `model`: {labels: [ISO month end], bands: [{name, type, values}],
- * accounts: [{id, name, groupId, type, opening, values}]} -- numbers, signed as the
- * contribution to net worth. `filter`: the `<select>` of `all` / `type:…` / `group:…` /
- * `account:…` options, each optionally with a `data-label` naming its total.
+ * The Net Worth chart. `model`: {labels: [ISO month end], bands: [{name, type, values, position}],
+ * accounts: [{id, name, groupId, type, opening, values, position}]} -- the selected accounts,
+ * numbers signed as the contribution to net worth. `totalLabel` names their total.
  */
-export function drawCompositionChart(canvas, model, filter) {
-  if (!model.bands.length) return;
-  // A band's hue is its place on its own side, fixed here so a filter never repaints it.
-  const slots = { asset: 0, liability: 0 };
-  model = { ...model, bands: model.bands.map((band) => ({ ...band, slot: slots[band.type]++ })) };
+export function drawCompositionChart(canvas, model, totalLabel) {
+  if (!model.bands.length) return null;
   const otherName = canvas.dataset.otherLabel || 'Other accounts';
   const changeName = canvas.dataset.changeLabel || 'Change from previous month';
   const baseAria = canvas.getAttribute('aria-label') || '';
@@ -429,7 +421,7 @@ export function drawCompositionChart(canvas, model, filter) {
             return items;
           },
         },
-        // The filter narrows the chart; the legend only names what is drawn.
+        // The picker narrows the chart; the legend only names what is drawn.
         onClick: () => {},
       },
       tooltip: {
@@ -484,40 +476,25 @@ export function drawCompositionChart(canvas, model, filter) {
     plugins: [changeLabels],
   });
 
-  const show = (value) => {
-    const option = filter?.querySelector(`option[value="${CSS.escape(value)}"]`);
-    const totalLabel = option?.dataset.label || option?.textContent.trim() || '';
-    const { segments, totals, deltas } = selectionData(model, value, otherName);
-    const datasets = buildDatasets(segments, totals, totalLabel);
-    chart.$netWorth = {
-      segments,
-      totals,
-      deltas,
-      totalLabel,
-      hasTotal: datasets.some((d) => d.isTotal),
-      edges: stackEdges(datasets, model.labels.length),
-    };
-    chart.data.datasets = datasets;
-    // A single segment with no total line needs no legend: the filter names it.
-    chart.options.plugins.legend.display = segments.length > 1 || chart.$netWorth.hasTotal;
-    applyColors(chart, canvas);
-    canvas.setAttribute('aria-label', totalLabel ? `${baseAria}: ${totalLabel}` : baseAria);
-    chart.update();
+  const segments = segmentsFor(model, otherName);
+  const { totals, deltas } = totalsFor(model);
+  const datasets = buildDatasets(segments, totals, totalLabel);
+  chart.$netWorth = {
+    segments,
+    totals,
+    deltas,
+    totalLabel,
+    hasTotal: datasets.some((d) => d.isTotal),
+    edges: stackEdges(datasets, model.labels.length),
   };
-
-  // The filter's choice rides in the URL (`?show=`), so it survives the month picker's reload.
-  const params = new URLSearchParams(window.location.search);
-  const initial = params.get('show');
-  if (filter && initial && filter.querySelector(`option[value="${CSS.escape(initial)}"]`)) filter.value = initial;
-  show(filter ? filter.value : 'all');
-
-  filter?.addEventListener('change', () => {
-    const url = new URL(window.location);
-    if (filter.value === 'all') url.searchParams.delete('show');
-    else url.searchParams.set('show', filter.value);
-    window.history.replaceState(null, '', url);
-    show(filter.value);
-  });
+  chart.data.datasets = datasets;
+  // A single segment with no total line needs no legend: the picker names it.
+  const legendShown = segments.length > 1 || chart.$netWorth.hasTotal;
+  chart.options.plugins.legend.display = legendShown;
+  chart.options.layout.padding.top = legendShown ? 0 : TOP_ROOM; // else the legend holds the room
+  applyColors(chart, canvas);
+  if (totalLabel) canvas.setAttribute('aria-label', `${baseAria}: ${totalLabel}`);
+  chart.update();
 
   new MutationObserver(() => {
     applyColors(chart, canvas);

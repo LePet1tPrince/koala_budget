@@ -7,7 +7,8 @@ Data for the two reports beside Monthly Review (docs/reports-consolidation.md):
 Each builder returns a plain dict for its template; the views only parse params.
 """
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.utils.translation import gettext as _
@@ -100,112 +101,233 @@ def spending_report(book, start_date, end_date, period=None):
 # --- B. Net Worth -----------------------------------------------------------------
 
 
-def net_worth_report(book, start_date, end_date):
+def parse_id_list(value):
+    """`"3,14,15"` as [3, 14, 15]; None for anything else, an empty string included."""
+    parts = value.split(",") if isinstance(value, str) and value else []
+    if not parts or not all(part.strip().isdigit() for part in parts):
+        return None
+    return [int(part) for part in parts]
+
+
+@dataclass(frozen=True)
+class AccountSelection:
+    """
+    The asset and liability accounts a Net Worth report counts: every one (the
+    default), only `only`, or every one but `hide`. `hide` keeps counting accounts
+    that appear later (a new range, a new account); `only` does not.
+    """
+
+    only: frozenset | None = None
+    hide: frozenset = frozenset()
+
+    @classmethod
+    def from_ids(cls, accounts=None, hide=None):
+        if accounts is not None:
+            return cls(only=frozenset(accounts))
+        return cls(hide=frozenset(hide or ()))
+
+    @classmethod
+    def from_params(cls, params):
+        """`?accounts=1,2` or `?hide=6` from a page's query string; a malformed list counts everything."""
+        return cls.from_ids(parse_id_list(params.get("accounts")), parse_id_list(params.get("hide")))
+
+    @property
+    def counts_everything(self):
+        return self.only is None and not self.hide
+
+    def __contains__(self, account_id):
+        return account_id in self.only if self.only is not None else account_id not in self.hide
+
+    def query(self):
+        """The query parameters that say this selection again (none for everything)."""
+        if self.only is not None:
+            return {"accounts": ",".join(str(i) for i in sorted(self.only))}
+        if self.hide:
+            return {"hide": ",".join(str(i) for i in sorted(self.hide))}
+        return {}
+
+
+EVERY_ACCOUNT = AccountSelection()
+
+
+def net_worth_report(book, start_date, end_date, selection=EVERY_ACCOUNT):
     """
     Balances at the start and end of the range, per account, group and section, plus
-    the month-end trend. `end_date` should already be capped at today by the caller.
+    the month-end trend and composition, all counting only the accounts in
+    `selection`. `end_date` should already be capped at today by the caller.
     """
     service = ReportService(book)
     opening = service.get_balance_sheet_data(start_date - timedelta(days=1))
     closing = service.get_balance_sheet_data(end_date)
-    trend = service.get_net_worth_trend_data_by_date_range(start_date, end_date)
+    data = service.get_balance_composition_data(start_date, end_date)
+
+    def counted(items):
+        return [item for item in items if item["account"].pk in selection]
 
     sections = [
-        _balance_section("assets", opening["assets"], closing["assets"]),
-        _balance_section("liabilities", opening["liabilities"], closing["liabilities"]),
+        _balance_section("assets", counted(opening["assets"]), counted(closing["assets"])),
+        _balance_section("liabilities", counted(opening["liabilities"]), counted(closing["liabilities"])),
     ]
-    start_worth = opening["net_worth"]
-    end_worth = closing["net_worth"]
+    assets, liabilities = sections
+    start_worth = assets["start"] - liabilities["start"]
+    end_worth = assets["end"] - liabilities["end"]
     change = end_worth - start_worth
+    trend = _trend(data, selection)
 
     stats = {
         "net_worth": end_worth,
         "start_net_worth": start_worth,
         "change": change,
         "pct_change": _pct(change, abs(start_worth)),
-        "assets": closing["total_assets"],
-        "liabilities": closing["total_liabilities"],
-        "debt_ratio": _pct(closing["total_liabilities"], closing["total_assets"]),
+        "assets": assets["end"],
+        "liabilities": liabilities["end"],
+        "debt_ratio": _pct(liabilities["end"], assets["end"]),
         "num_months": len(trend),
     }
-    composition_data = net_worth_composition(service, start_date, end_date) if trend else None
-    if composition_data and not composition_data["groups"]:
-        composition_data = None
+    choices = [
+        {key: account[key] for key in ("id", "name", "group_id", "group_name", "type")} for account in data["accounts"]
+    ]
+    composition_data = net_worth_composition(data, selection)
     return {
         "sections": sections,
         "trend": trend,
         "stats": stats,
-        "composition_data": composition_data,
-        "chart_filter": composition_filter(composition_data) if composition_data else None,
+        "composition_data": composition_data if composition_data["groups"] else None,
+        "account_choices": choices,
+        "selected_account_ids": [choice["id"] for choice in choices if choice["id"] in selection],
     }
 
 
+def _trend(data, selection):
+    """Month-end net worth, assets and liabilities of the selected accounts."""
+    trend = []
+    for month, label in enumerate(data["labels"]):
+        assets = liabilities = ZERO
+        for account in data["accounts"]:
+            if account["id"] not in selection:
+                continue
+            if account["type"] == ACCOUNT_TYPE_ASSET:
+                assets += account["values"][month]
+            else:
+                liabilities += account["values"][month]
+        trend.append(
+            {
+                "date": date.fromisoformat(label),
+                "net_worth": assets - liabilities,
+                "assets": assets,
+                "liabilities": liabilities,
+            }
+        )
+    return trend
+
+
 # Band counts per side. Each side has its own validated hue order in
-# net-worth-composition-chart.js; a longer tail folds into "Other".
+# net-worth-composition-chart.js; a longer tail folds into "Other". A group's
+# accounts fold the same way when the chart breaks one group down.
 COMPOSITION_ASSET_BANDS = 5
 COMPOSITION_LIABILITY_BANDS = 3
 
 
-def net_worth_composition(service, start_date, end_date):
-    """
-    Month-end balance per account group, each signed as its contribution to net
-    worth: assets as dr − cr, liabilities as −(amount owed). Summed across groups,
-    each month is exactly net worth, so the chart can stack assets above zero and
-    debts below it with the net-worth line running through. A group can cross zero
-    (an overdrawn account, a card in credit); the chart splits those values by sign.
+def _band_limit(account_type):
+    return COMPOSITION_ASSET_BANDS if account_type == ACCOUNT_TYPE_ASSET else COMPOSITION_LIABILITY_BANDS
 
-    Returns {'labels': [iso month-end, ...], 'groups': [{'name', 'type', 'values'}],
-    'accounts': [{'id', 'name', 'group_id', 'group_name', 'type', 'opening', 'values'}]}:
-    groups assets first (largest first), then liabilities (largest debt first); accounts,
-    signed the same way, in chart-of-accounts order -- what the chart's filter narrows to,
-    with `opening` (the day before the range) for the first month's change.
+
+def net_worth_composition(data, selection=EVERY_ACCOUNT):
     """
-    data = service.get_balance_composition_data(start_date, end_date)
-    assets = _fold_side(data["asset_groups"], COMPOSITION_ASSET_BANDS, _("Other assets"))
-    liabilities = _fold_side(data["liability_groups"], COMPOSITION_LIABILITY_BANDS, _("Other debts"))
-    groups = [{"name": g["name"], "type": "asset", "values": g["values"]} for g in assets]
-    groups += [{"name": g["name"], "type": "liability", "values": [-v for v in g["values"]]} for g in liabilities]
+    Month-end balance per account group of the selected accounts, each signed as
+    its contribution to net worth: assets as dr − cr, liabilities as −(amount
+    owed). Summed across groups, each month is exactly the selection's net worth,
+    so the chart can stack assets above zero and debts below it with the total
+    line running through. A group can cross zero (an overdrawn account, a card in
+    credit); the chart splits those values by sign.
+
+    `data` is `ReportService.get_balance_composition_data`. Groups are banded
+    from every account, whatever the selection, so a band's `position` (its place
+    on its side, largest first; the tail folded into "Other assets"/"Other debts")
+    and an account's (its place in its group, the same way) never move when the
+    selection changes -- the chart colours by them.
+
+    Returns {'labels': [iso month-end, ...],
+    'groups': [{'name', 'type', 'values', 'group_ids', 'position'}],
+    'accounts': [{'id', 'name', 'group_id', 'group_name', 'type', 'opening', 'values', 'position'}]}:
+    groups assets first, then liabilities, each with a selected account and a
+    balance; selected accounts in chart-of-accounts order, `opening` the day before
+    the range.
+    """
+    selected = [account for account in data["accounts"] if account["id"] in selection]
+    by_group = {}
+    for account in selected:
+        totals = by_group.setdefault(account["group_id"], [ZERO] * len(data["labels"]))
+        by_group[account["group_id"]] = [total + value for total, value in zip(totals, account["values"], strict=True)]
+
+    groups = []
+    sides = (
+        (ACCOUNT_TYPE_ASSET, data["asset_groups"], _("Other assets"), 1),
+        (ACCOUNT_TYPE_LIABILITY, data["liability_groups"], _("Other debts"), -1),
+    )
+    for account_type, series, other_name, sign in sides:
+        for position, band in enumerate(_fold_side(series, _band_limit(account_type), other_name)):
+            members = [group_id for group_id in band["group_ids"] if group_id in by_group]
+            if not members:
+                continue
+            values = [sign * sum(month) for month in zip(*(by_group[group_id] for group_id in members), strict=True)]
+            if any(values):
+                groups.append(
+                    {
+                        "name": band["name"],
+                        "type": account_type,
+                        "values": values,
+                        "group_ids": band["group_ids"],
+                        "position": position,
+                    }
+                )
+
+    positions = _account_positions(data["accounts"])
     accounts = []
-    for account in data["accounts"]:
+    for account in selected:
         sign = 1 if account["type"] == ACCOUNT_TYPE_ASSET else -1
         accounts.append(
             {
                 **account,
                 "opening": sign * account["opening"],
                 "values": [sign * v for v in account["values"]],
+                "position": positions[account["id"]],
             }
         )
     return {"labels": data["labels"], "groups": groups, "accounts": accounts}
 
 
-def composition_filter(composition):
+def _account_positions(accounts):
     """
-    The chart filter's choices beyond "all": the account types the composition has
-    (`types`: [{'key', 'label'}]) and each account group, in chart-of-accounts order
-    with assets first, with its accounts (`groups`: [{'id', 'name', 'accounts'}]).
+    Each account's place in its group: largest latest balance first, and past the
+    side's band limit the tail shares the last place (it folds into one segment).
     """
-    groups = {}
-    for account in composition["accounts"]:
-        group = groups.setdefault(
-            account["group_id"], {"id": account["group_id"], "name": account["group_name"], "accounts": []}
-        )
-        group["accounts"].append({"id": account["id"], "name": account["name"]})
-    present = {account["type"] for account in composition["accounts"]}
-    labels = {ACCOUNT_TYPE_ASSET: _("Assets"), ACCOUNT_TYPE_LIABILITY: _("Liabilities")}
-    return {
-        "types": [{"key": key, "label": label} for key, label in labels.items() if key in present],
-        "groups": list(groups.values()),
-    }
+    by_group = {}
+    for account in accounts:
+        by_group.setdefault(account["group_id"], []).append(account)
+    positions = {}
+    for members in by_group.values():
+        limit = _band_limit(members[0]["type"])
+        ranked = sorted(members, key=lambda account: abs(account["values"][-1]), reverse=True)
+        for rank, account in enumerate(ranked):
+            positions[account["id"]] = min(rank, limit - 1) if len(ranked) > limit else rank
+    return positions
 
 
 def _fold_side(series, limit, other_name):
-    """Keep the `limit - 1` largest series (by latest absolute balance) and sum the rest into one."""
+    """
+    Keep the `limit - 1` largest series (by latest absolute balance) and sum the rest
+    into one. Each result names the groups it covers (`group_ids`).
+    """
     if len(series) <= limit:
-        return series
+        return [{**s, "group_ids": [s["id"]]} for s in series]
     ranked = sorted(series, key=lambda s: abs(s["values"][-1]), reverse=True)
     head, tail = ranked[: limit - 1], ranked[limit - 1 :]
     other = [sum(values) for values in zip(*(s["values"] for s in tail), strict=True)]
-    return [*head, {"name": other_name, "values": other}]
+    return [
+        *({**s, "group_ids": [s["id"]]} for s in head),
+        {"name": other_name, "values": other, "group_ids": [s["id"] for s in tail]},
+    ]
 
 
 def _balance_section(key, opening_items, closing_items):

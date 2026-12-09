@@ -18,10 +18,21 @@
         {% blocktranslate with start=start_date|date:"M j, Y" end=end_date|date:"M j, Y" trimmed %}
           {{ start }} – {{ end }}
         {% endblocktranslate %}
+        {% if filtered %}
+        <span data-testid="net-worth-filtered">·
+          {% blocktranslate with count=selected_account_ids|length total=account_choices|length trimmed %}
+            {{ count }} of {{ total }} accounts
+          {% endblocktranslate %}
+        </span>
+        {% endif %}
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <div id="month-range-picker" data-start-month="{{ start_date|date:'Y-m' }}" data-end-month="{{ end_date|date:'Y-m' }}"></div>
+      {% if account_choices %}
+      {% comment %}Filled by NetWorthAccountPicker.jsx; the placeholder holds the row's height until it mounts.{% endcomment %}
+      <div id="net-worth-account-picker" data-testid="net-worth-account-picker" class="min-h-8"></div>
+      {% endif %}
       <a href="{% url 'reports:export_balance_sheet' request.team.slug request.book.slug %}?{{ export_qs }}" class="btn btn-outline btn-sm" data-testid="export-csv-btn">
         {% icon "download" class="inline-block shrink-0 w-4 h-4 mr-2" %}
         {% translate "Export CSV" %}
@@ -67,34 +78,9 @@
 
   {% if composition_data %}
   <div class="rounded-box border border-base-300 p-4 mb-4" data-testid="net-worth-chart-card">
-    <div class="flex flex-wrap justify-between items-start gap-x-4 gap-y-2 mb-2">
-      <p class="text-xs text-base-content/70 flex-1 min-w-60">
-        {% translate "Month-end balances: what you own stacks up from zero, what you owe down from it; the line is the total. Above each bar: the change from the month before, as its effect on net worth (an arrow alone when the figure doesn't fit). Hatched: an account on the other side of zero, like an overdraft or a card in credit." %}
-      </p>
-      <label class="flex items-center gap-2 text-sm">
-        <span class="text-base-content/70">{% translate "Show" %}</span>
-        <select id="net-worth-filter" class="select select-sm w-auto max-w-72" data-testid="net-worth-filter">
-          <option value="all" data-label="{% translate 'Net worth' %}">{% translate "Net worth (all accounts)" %}</option>
-          {% if chart_filter.types %}
-          <optgroup label="{% translate 'Account type' %}">
-            {% for type in chart_filter.types %}
-            <option value="type:{{ type.key }}">{{ type.label }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endif %}
-          {% for group in chart_filter.groups %}
-          <optgroup label="{{ group.name }}">
-            {% if group.accounts|length > 1 %}
-            <option value="group:{{ group.id }}" data-label="{{ group.name }}">{% blocktranslate with name=group.name trimmed %}All {{ name }}{% endblocktranslate %}</option>
-            {% endif %}
-            {% for account in group.accounts %}
-            <option value="account:{{ account.id }}">{{ account.name }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
+    <p class="text-xs text-base-content/70 mb-2">
+      {% translate "Month-end balances: what you own stacks up from zero, what you owe down from it; the line is the total. Above each bar: the change from the month before, as its effect on net worth (an arrow alone when the figure doesn't fit). Hatched: an account on the other side of zero, like an overdraft or a card in credit." %}
+    </p>
     <div class="w-full" style="height: 360px;">
       <canvas id="net-worth-composition-chart" class="w-full h-full" data-testid="net-worth-composition-chart"
               role="img" aria-label="{% translate 'Month-end balances, stacked above and below zero' %}"
@@ -170,9 +156,10 @@
 {% block page_js %}
 {% vite_react_refresh %}
 {% vite_asset 'assets/javascript/reports/NetWorthTrendMonthPicker.jsx' %}
-{% if composition_data %}
-{% comment %}The chart draws from the embedded `GET …/reports/api/net-worth/` body for this page's months (net-worth-report.js).{% endcomment %}
+{% if account_choices %}
+{% comment %}The account picker and the chart read the embedded `GET …/reports/api/net-worth/` body for this page's months and accounts.{% endcomment %}
 {{ report_json|json_script:'net-worth-report-data' }}
-{% vite_asset 'assets/javascript/reports/net-worth-report.js' %}
+{% vite_asset 'assets/javascript/reports/NetWorthAccountPicker.jsx' %}
+{% if composition_data %}{% vite_asset 'assets/javascript/reports/net-worth-report.js' %}{% endif %}
 {% endif %}
 {% endblock %}

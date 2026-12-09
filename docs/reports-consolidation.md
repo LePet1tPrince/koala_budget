@@ -136,8 +136,16 @@ strip (≤4), one hero visual, one table. Sub-views are one toggle deep.
 
 *What I own and owe, and what changed.* Replaces 2 + 3.
 
-- Control: month range, default last 12 months. Balances are as of the range end
-  (today, if the range reaches it).
+- Controls (header, in one row): month range, default last 12 months; **account
+  picker** (`NetWorthAccountPicker.jsx`), a multi-select tree — Assets/Liabilities →
+  group → account, tri-state, Select all / Clear — staged until Apply, which reloads
+  the page with `?hide=1,2` (all but) or `?accounts=1,2` (only), whichever is shorter.
+  The selection narrows the **whole page**: stats, chart, balance sheet, the subtitle
+  ("9 of 10 accounts") and the CSV export (narrowed: "Selected accounts only", no
+  equity section, Net Worth = assets − liabilities). The trigger names the selection
+  (an account, a group, a side, "All except …" for ≤2 left out, else "N of M
+  accounts"); its × resets. Balances are as of the range end (today, if the range
+  reaches it).
 - Stats: Net worth · Change over period (%) · Assets · Liabilities (debt ratio).
 - Hero: one chart card, a diverging **stacked bar** per month-end. Each segment is
   signed by its effect on net worth — assets stack up from zero, debts down — and
@@ -147,14 +155,16 @@ strip (≤4), one hero visual, one table. Sub-views are one toggle deep.
   5 asset and 3 debt segments (tail folds into "Other assets"/"Other debts", or
   "Other accounts" inside a group); hue order per side validated with the dataviz
   palette checker in light and dark (`net-worth-composition-chart.js` header).
-  - **Show** filter (`<select>` in the card, `?show=` in the URL so the month picker
-    keeps it): net worth (all), an account type, a group (when it has 2+ accounts),
-    or one account. A segment keeps its colour across filters.
+  - Segments: groups when the selection spans 2+ groups, else that group's accounts.
+    Colours never move with the selection: the server ranks bands over **all**
+    accounts (`composition.bands[].position`) and accounts within their group
+    (`accounts[].position`), so hiding the house leaves every other colour in place.
   - **Change labels**: above each bar, the selection's change from the month before
     (the first bar's from the day before the range, from `composition.accounts[].opening`),
     signed as its effect on net worth. One tier for every bar, the richest that fits
     the bar's slot: arrow beside `+$1,235` → arrow over `+$1.2K` → green/red arrow
-    alone → none. The canvas carries the drawn tier in `data-change-labels`.
+    alone → none. The figure wears its arrow's colour. The canvas carries the drawn
+    tier in `data-change-labels`.
   - The old **Totals** view (assets/liabilities bars + line) is gone: the stacked
     bar's top, bottom and line show the same figures.
 - Table: assets and liabilities by group, **Start / End / Change** per account,

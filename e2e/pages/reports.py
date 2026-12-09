@@ -82,17 +82,33 @@ class ReportsPage(BasePage):
     # Net Worth chart
     # ------------------------------------------------------------------
 
-    def chart_filter_values(self) -> list[str]:
-        """The `value` of every option in the Net Worth chart's Show filter."""
-        return self.page.locator("[data-testid='net-worth-filter'] option").evaluate_all(
-            "options => options.map(o => o.value)"
-        )
+    def account_picker_label(self) -> str:
+        trigger = self.page.locator("[data-testid='net-worth-account-picker-trigger']")
+        trigger.wait_for(timeout=15_000)
+        return trigger.inner_text().strip()
 
-    def choose_chart_filter(self, value: str):
-        self.page.locator("[data-testid='net-worth-filter']").select_option(value)
+    def open_account_picker(self):
+        self.page.locator("[data-testid='net-worth-account-picker-trigger']").click()
+        self.page.locator("[data-testid='net-worth-account-picker-panel']").wait_for()
 
-    def chart_filter_value(self) -> str:
-        return self.page.locator("[data-testid='net-worth-filter']").input_value()
+    def pick(self, key: str):
+        """Toggle one row of the open picker: `type-asset`, `group-<id>` or `account-<id>`."""
+        self.page.locator(f"[data-testid='pick-{key}']").click()
+
+    def is_picked(self, key: str) -> bool:
+        return self.page.locator(f"[data-testid='pick-{key}']").is_checked()
+
+    def apply_account_picker(self):
+        """Apply reloads the page with the new selection."""
+        with self.page.expect_navigation():
+            self.page.locator("[data-testid='net-worth-account-picker-panel'] [data-testid='picker-apply']").click()
+        self.page.locator("[data-testid='net-worth-report']").wait_for()
+
+    def net_worth_value(self) -> str:
+        return self.page.locator("[data-testid='net-worth-value']").inner_text().strip()
+
+    def balance_sheet_text(self) -> str:
+        return self.page.locator("[data-testid='net-worth-report-table']").inner_text()
 
     def wait_for_chart_labels(self) -> str:
         """Once the chart has drawn, which change-label tier it drew: figure / compact / arrow / none."""

@@ -7,9 +7,10 @@ required for those, though the page structure is server-rendered).
 
 Covers: Reports opens on Income & Spending, the sidebar popout lists the three,
 Income & Spending with seeded data, export CSV button presence, the Net Worth
-chart's Show filter.
+account picker.
 """
 
+import re
 from datetime import date
 
 import pytest
@@ -131,8 +132,8 @@ def test_a_typed_date_that_does_not_exist_is_refused(requires_vite, authenticate
 
 
 @pytest.mark.django_db(transaction=True)
-def test_net_worth_chart_filters_by_type_and_account(requires_vite, authenticated_page: Page, live_server, team):
-    """The Show filter lists types, groups and accounts; a choice redraws the chart and survives a reload."""
+def test_net_worth_account_picker_narrows_the_page(requires_vite, authenticated_page: Page, live_server, team):
+    """Unticking an account in the picker narrows the stats, the balance sheet and the chart; a reload keeps it."""
     cash = AssetAccountGroupFactory(team=team, name="Zed Cash")
     cards = AccountGroupFactory(team=team, account_type=ACCOUNT_TYPE_LIABILITY, name="Zed Cards")
     checking = AccountFactory(team=team, account_group=cash, name="Zed Checking")
@@ -150,18 +151,29 @@ def test_net_worth_chart_filters_by_type_and_account(requires_vite, authenticate
     reports = ReportsPage(authenticated_page, live_server.url)
     reports.goto_net_worth(team.default_book, "start_month=2026-01&end_month=2026-03")
     assert reports.wait_for_chart_labels() == "figure"  # three months: every change fits as a figure
-    values = reports.chart_filter_values()
-    assert values[:3] == ["all", "type:asset", "type:liability"]
-    assert f"group:{cash.id}" in values  # two accounts: the group is a choice of its own
-    assert f"group:{cards.id}" not in values  # one account: the account alone stands for it
-    assert f"account:{visa.id}" in values
+    assert reports.account_picker_label() == "All accounts"
+    assert "Zed Visa" in reports.balance_sheet_text()
 
-    reports.choose_chart_filter(f"account:{checking.id}")
-    authenticated_page.wait_for_url(f"**show=account%3A{checking.id}*")
+    # Everything except the card.
+    reports.open_account_picker()
+    reports.pick(f"account-{visa.id}")
+    assert not reports.is_picked(f"account-{visa.id}")
+    assert reports.is_picked(f"account-{checking.id}")
+    reports.apply_account_picker()
+    assert f"hide={visa.id}" in authenticated_page.url
+    expect(authenticated_page.locator("[data-testid='net-worth-filtered']")).to_contain_text("2 of 3 accounts")
+    assert reports.account_picker_label() == "Zed Cash"  # what is left is exactly one group
+    assert "Zed Visa" not in reports.balance_sheet_text()
+    assert "650.00" in reports.net_worth_value()  # 1450 - 800 owned, the 650 owed left out
     expect(authenticated_page.locator("[data-testid='net-worth-composition-chart']")).to_have_attribute(
-        "aria-label", "Month-end balances, stacked above and below zero: Zed Checking"
+        "aria-label", "Month-end balances, stacked above and below zero: Zed Cash"
+    )
+    expect(authenticated_page.locator("[data-testid='export-csv-btn']")).to_have_attribute(
+        "href", re.compile(rf"hide={visa.id}")
     )
 
     authenticated_page.reload()
     reports.wait_for_chart_labels()
-    assert reports.chart_filter_value() == f"account:{checking.id}"
+    assert reports.account_picker_label() == "Zed Cash"  # what is left is exactly one group
+    reports.open_account_picker()
+    assert not reports.is_picked(f"account-{visa.id}")

@@ -7,6 +7,7 @@ export * from './AcceptedInvitation';
 export * from './Account';
 export * from './AccountActivity';
 export * from './AccountCharts';
+export * from './AccountChoice';
 export * from './AccountGroup';
 export * from './AccountTypeEnum';
 export * from './ActivityAccountRef';

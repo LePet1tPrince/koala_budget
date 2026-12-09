@@ -69,6 +69,12 @@ export interface CompositionAccount {
      * @memberof CompositionAccount
      */
     values: Array<string>;
+    /**
+     * Its place in its group, largest first, whatever the selection; past the side's band limit the tail shares the last place.
+     * @type {number}
+     * @memberof CompositionAccount
+     */
+    position: number;
 }
 
 
@@ -84,6 +90,7 @@ export function instanceOfCompositionAccount(value: object): value is Compositio
     if (!('type' in value) || value['type'] === undefined) return false;
     if (!('opening' in value) || value['opening'] === undefined) return false;
     if (!('values' in value) || value['values'] === undefined) return false;
+    if (!('position' in value) || value['position'] === undefined) return false;
     return true;
 }
 
@@ -104,6 +111,7 @@ export function CompositionAccountFromJSONTyped(json: any, ignoreDiscriminator: 
         'type': OpeningBalanceAccountTypeEnumFromJSON(json['type']),
         'opening': json['opening'],
         'values': json['values'],
+        'position': json['position'],
     };
 }
 
@@ -125,6 +133,7 @@ export function CompositionAccountFromJSONTyped(json: any, ignoreDiscriminator: 
         'type': OpeningBalanceAccountTypeEnumToJSON(value['type']),
         'opening': value['opening'],
         'values': value['values'],
+        'position': value['position'],
     };
 }
 

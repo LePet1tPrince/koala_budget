@@ -331,13 +331,13 @@ class ReportService:
     def get_balance_composition_data(self, start_date, end_date):
         """
         Month-end running balances per account and per account group for asset and
-        liability accounts, chart-ready (floats), for the net worth composition chart.
+        liability accounts (Decimal), for the Net Worth report's trend and chart.
 
         Returns:
             dict: {
                 'labels': ['YYYY-MM-DD' month-end isoformat, ...],
-                'asset_groups': [{'name': str, 'values': [float, ...]}, ...],
-                'liability_groups': [{'name': str, 'values': [float, ...]}, ...],
+                'asset_groups': [{'id': int, 'name': str, 'values': [Decimal, ...]}, ...],
+                'liability_groups': [{'id': int, 'name': str, 'values': [Decimal, ...]}, ...],
                 'accounts': [{'id', 'name', 'group_id', 'group_name', 'type', 'opening', 'values'}, ...],
             }
             Liabilities are amounts owed (credit balances), positive. Groups are sorted by
@@ -428,18 +428,18 @@ class ReportService:
                     "group_id": account["group_id"],
                     "group_name": account["group_name"],
                     "type": account["type"],
-                    "opening": float(opening),
-                    "values": [float(v) for v in values],
+                    "opening": opening,
+                    "values": values,
                 }
             )
 
         asset_series = []
         liability_series = []
-        for group in groups.values():
+        for group_id, group in groups.items():
             if not any(group["values"]):
                 continue
             target = asset_series if group["type"] == ACCOUNT_TYPE_ASSET else liability_series
-            target.append({"name": group["name"], "values": [float(v) for v in group["values"]]})
+            target.append({"id": group_id, "name": group["name"], "values": group["values"]})
 
         for series in (asset_series, liability_series):
             series.sort(key=lambda s: s["values"][-1], reverse=True)

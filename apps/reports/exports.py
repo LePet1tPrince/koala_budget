@@ -1,4 +1,5 @@
 import csv
+from decimal import Decimal
 
 from django.http import HttpResponse
 
@@ -68,10 +69,20 @@ def export_income_statement_csv(book, start_date, end_date):
     return response
 
 
-def export_balance_sheet_csv(book, as_of_date):
-    """Export balance sheet data as a CSV HttpResponse."""
+def export_balance_sheet_csv(book, as_of_date, selection=None):
+    """
+    Export balance sheet data as a CSV HttpResponse. A `selection` (an
+    `AccountSelection` that does not count every account) narrows assets and
+    liabilities to its accounts and leaves equity out: the rest no longer balances
+    against it, and the last row is then the selection's total.
+    """
     service = ReportService(book)
     data = service.get_balance_sheet_data(as_of_date)
+    narrowed = selection is not None and not selection.counts_everything
+    assets = [item for item in data["assets"] if not narrowed or item["account"].pk in selection]
+    liabilities = [item for item in data["liabilities"] if not narrowed or item["account"].pk in selection]
+    total_assets = sum((item["amount"] for item in assets), Decimal("0"))
+    total_liabilities = sum((item["amount"] for item in liabilities), Decimal("0"))
 
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="balance_sheet_{as_of_date}.csv"'
@@ -79,49 +90,52 @@ def export_balance_sheet_csv(book, as_of_date):
     writer = csv.writer(response)
     writer.writerow(["Balance Sheet"])
     writer.writerow([f"As of: {as_of_date}"])
+    if narrowed:
+        writer.writerow(["Selected accounts only"])
     writer.writerow([])
 
     # Assets
     writer.writerow(["ASSETS"])
     writer.writerow(["Account Name", "Balance"])
-    for item in data["assets"]:
+    for item in assets:
         writer.writerow(
             [
                 item["account"].name,
                 _decimal_str(item["amount"]),
             ]
         )
-    writer.writerow(["", "Total Assets", _decimal_str(data["total_assets"])])
+    writer.writerow(["", "Total Assets", _decimal_str(total_assets)])
     writer.writerow([])
 
     # Liabilities
     writer.writerow(["LIABILITIES"])
     writer.writerow(["Account Name", "Balance"])
-    for item in data["liabilities"]:
+    for item in liabilities:
         writer.writerow(
             [
                 item["account"].name,
                 _decimal_str(item["amount"]),
             ]
         )
-    writer.writerow(["", "Total Liabilities", _decimal_str(data["total_liabilities"])])
+    writer.writerow(["", "Total Liabilities", _decimal_str(total_liabilities)])
     writer.writerow([])
 
-    # Equity
-    writer.writerow(["EQUITY"])
-    writer.writerow(["Account Name", "Balance"])
-    for item in data["equity"]:
-        writer.writerow(
-            [
-                item["account"].name,
-                _decimal_str(item["amount"]),
-            ]
-        )
-    writer.writerow(["", "Total Equity", _decimal_str(data["total_equity"])])
-    writer.writerow([])
+    if not narrowed:
+        # Equity
+        writer.writerow(["EQUITY"])
+        writer.writerow(["Account Name", "Balance"])
+        for item in data["equity"]:
+            writer.writerow(
+                [
+                    item["account"].name,
+                    _decimal_str(item["amount"]),
+                ]
+            )
+        writer.writerow(["", "Total Equity", _decimal_str(data["total_equity"])])
+        writer.writerow([])
 
     # Net worth
-    writer.writerow(["", "Net Worth", _decimal_str(data["net_worth"])])
+    writer.writerow(["", "Net Worth", _decimal_str(total_assets - total_liabilities)])
 
     return response
 

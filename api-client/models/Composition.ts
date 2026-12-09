@@ -41,13 +41,13 @@ export interface Composition {
      */
     dates: Array<Date>;
     /**
-     * 
+     * Bands with a selected account and a balance, assets first.
      * @type {Array<CompositionBand>}
      * @memberof Composition
      */
     bands: Array<CompositionBand>;
     /**
-     * Every asset and liability account with a balance in the range or the day before it, in chart-of-accounts order (assets first). Unfolded: each band is a group of these, or a tail of groups.
+     * The selected accounts with a balance in the range or the day before it, in chart-of-accounts order (assets first). Unfolded: each band is a group of these, or a tail of groups.
      * @type {Array<CompositionAccount>}
      * @memberof Composition
      */
