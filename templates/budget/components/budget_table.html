@@ -165,7 +165,6 @@
                    aria-label="{% blocktranslate trimmed with section=section.label %}Select all {{ section }} categories{% endblocktranslate %}">
           </th>
           <th>{% translate "Category" %}</th>
-          <th class="w-28">{% translate "Progress" %}</th>
           <th class="text-right">{% translate "Budgeted" %}</th>
           <th class="text-right">{% translate "Actual" %}</th>
           <th class="text-right">{% translate "Available" %}</th>
@@ -175,7 +174,7 @@
       <tbody>
         {% if not section.groups %}
         <tr>
-          <td colspan="7" class="budget-empty text-center text-base-content/70" data-testid="budget-panel-empty">
+          <td colspan="6" class="budget-empty text-center text-base-content/70" data-testid="budget-panel-empty">
             {% blocktranslate trimmed with section=section.label %}
               No {{ section }} categories yet. Add one on the Accounts page.
             {% endblocktranslate %}
@@ -212,7 +211,6 @@
                 </span>
               </div>
             </td>
-            <td></td>
             <td class="text-right">
               <span class="money text-base-content/70" data-budget-cell="group:{{ section.key }}:{{ forloop.counter0 }}:budgeted">{{ group.subtotals.budgeted|currency }}</span>
             </td>
@@ -232,7 +230,6 @@
           <tr class="bg-base-200 font-semibold" data-testid="budget-group-header">
             <td class="budget-select-col"></td>
             <td>{{ group.name }}</td>
-            <td></td>
             <td class="text-right">
               <span class="money" data-budget-cell="group:{{ section.key }}:{{ forloop.counter0 }}:budgeted">{{ group.subtotals.budgeted|currency }}</span>
             </td>
@@ -252,11 +249,11 @@
           <!-- Group Rows -->
           {% for row in group.rows %}
           {% if group.hidden %}
-          <tr data-testid="budget-hidden-row" data-hidden-row="{{ section.key }}" hidden>
+          <tr class="budget-row" data-testid="budget-hidden-row" data-hidden-row="{{ section.key }}" hidden>
             {# Auto-Assign never touches a hidden category, so it has no checkbox to scope it by. #}
             <td class="budget-select-col"></td>
           {% else %}
-          <tr data-testid="budget-row">
+          <tr class="budget-row" data-testid="budget-row">
             <td class="text-center budget-select-col">
               <input type="checkbox" class="checkbox checkbox-sm budget-row-checkbox" checked
                      data-testid="budget-row-checkbox"
@@ -266,6 +263,14 @@
             </td>
           {% endif %}
             <td class="budget-name">
+              {% comment %}The row's progress: a light fill behind the whole row (positioned against the <tr>), its % read out by screen readers.{% endcomment %}
+              {% with meter=row.meter %}
+              <div class="budget-meter{% if meter.bad %} is-bad{% endif %}"
+                   data-budget-cell="row:{{ row.category.pk }}:meter" data-testid="budget-meter">
+                <span class="budget-meter-fill" style="width: {{ meter.width }}%"></span>
+                <span class="sr-only">{% if meter.income %}{% translate "Received of expected" %}{% else %}{% translate "Spent of what there was to spend (budget + rolled over)" %}{% endif %}: <span class="budget-meter-label">{{ meter.label }}</span></span>
+              </div>
+              {% endwith %}
               <div class="flex items-baseline gap-2 min-w-0">
                 {% url 'accounts:account_detail' request.team.slug request.book.slug row.category.pk as account_url %}
                 {% url 'budget:budget_home' request.team.slug request.book.slug as budget_url %}
@@ -276,17 +281,6 @@
                 {% endwith %}
                 {% if group.hidden %}<span class="text-xs text-base-content/70 truncate">{{ row.category.account_group.name }}</span>{% endif %}
               </div>
-            </td>
-
-            <td>
-              {% with meter=row.meter %}
-              <div class="budget-meter{% if meter.over %} is-over{% elif meter.income %} is-income{% endif %}"
-                   data-budget-cell="row:{{ row.category.pk }}:meter" data-testid="budget-meter"
-                   title="{% if meter.income %}{% translate 'Received of expected' %}{% else %}{% translate 'Spent of what there was to spend (budget + rolled over)' %}{% endif %}">
-                <span class="budget-meter-track"><span class="budget-meter-fill" style="width: {{ meter.width }}%"></span></span>
-                <span class="budget-meter-label">{{ meter.label }}</span>
-              </div>
-              {% endwith %}
             </td>
 
             <td class="text-right">
@@ -367,7 +361,6 @@
         <tr data-testid="{% if section.key == 'expense' %}budget-grand-total{% else %}budget-total-income{% endif %}">
           <td class="budget-select-col"></td>
           <td>{% if section.key == 'income' %}{% translate "Total Income" %}{% else %}{% translate "Total Expenses" %}{% endif %}</td>
-          <td></td>
           <td class="text-right">
             <span class="money" data-budget-cell="section:{{ section.key }}:budgeted">{{ section.totals.budgeted|currency }}</span>
           </td>

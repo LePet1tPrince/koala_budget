@@ -173,11 +173,14 @@ def test_budget_tabs_show_one_section_and_remember_it(authenticated_page: Page, 
 
 
 @pytest.mark.django_db(transaction=True)
-def test_budget_rows_are_condensed(authenticated_page: Page, live_server, team):
-    """A budget row holds a 20px amount field and a hairline of padding: about 25px tall."""
+def test_budget_rows_are_filled_by_their_progress(authenticated_page: Page, live_server, team):
+    """A budget row is about 40px tall, and its progress fill is as tall as the row."""
     _income_and_expense_categories(team)
     budget = BudgetPage(authenticated_page, live_server.url)
     budget.goto_budget(team.default_book)
 
-    assert budget.row_height() <= 26
+    assert 36 <= budget.row_height() <= 44
+    fill = budget.panel("expense").locator(".budget-meter-fill").first
+    fill_height = fill.evaluate("el => el.getBoundingClientRect().height")
+    assert abs(fill_height - budget.row_height()) <= 2
     assert budget.amount_inputs("expense").first.evaluate("el => el.getBoundingClientRect().height") <= 20
