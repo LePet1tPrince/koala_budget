@@ -330,17 +330,21 @@ class ReportService:
 
     def get_balance_composition_data(self, start_date, end_date):
         """
-        Month-end running balances per account group for asset and liability accounts,
-        chart-ready (floats), for a stacked-area composition view.
+        Month-end running balances per account and per account group for asset and
+        liability accounts (Decimal), for the Net Worth report's trend and chart.
 
         Returns:
             dict: {
                 'labels': ['YYYY-MM-DD' month-end isoformat, ...],
-                'asset_groups': [{'name': str, 'values': [float, ...]}, ...],
-                'liability_groups': [{'name': str, 'values': [float, ...]}, ...],
+                'asset_groups': [{'id': int, 'name': str, 'values': [Decimal, ...]}, ...],
+                'liability_groups': [{'id': int, 'name': str, 'values': [Decimal, ...]}, ...],
+                'accounts': [{'id', 'name', 'group_id', 'group_name', 'type', 'opening', 'values'}, ...],
             }
-            Groups are sorted by final balance (largest first); groups with no
-            balance in any month are dropped.
+            Liabilities are amounts owed (credit balances), positive. Groups are sorted by
+            final balance (largest first); groups with no balance in any month are dropped.
+            Accounts are in chart-of-accounts order (assets first) and kept when they have a
+            balance in any month or the day before the range (`opening`), so each month's
+            change, the first month's included, can be read off them.
         """
         from django.db.models import F, Sum
         from django.db.models.functions import TruncMonth
@@ -355,27 +359,42 @@ class ReportService:
             .annotate(month=TruncMonth("journal_entry__entry_date"))
             .values(
                 "month",
+                "account_id",
+                "account__name",
+                "account__sort_order",
                 "account__account_group_id",
                 "account__account_group__name",
+                "account__account_group__sort_order",
                 "account__account_group__account_type",
             )
             .annotate(delta=Sum(F("dr_amount") - F("cr_amount")))
         )
 
-        groups = {}  # group id -> {'name', 'type', 'deltas': {month: Decimal}}
+        accounts = {}  # account id -> {'id', 'name', 'group_id', 'group_name', 'type', 'sort', 'deltas'}
         for row in monthly_deltas:
             month = row["month"].date() if hasattr(row["month"], "date") else row["month"]
-            group = groups.setdefault(
-                row["account__account_group_id"],
+            account_type = row["account__account_group__account_type"]
+            account = accounts.setdefault(
+                row["account_id"],
                 {
-                    "name": row["account__account_group__name"],
-                    "type": row["account__account_group__account_type"],
+                    "id": row["account_id"],
+                    "name": row["account__name"],
+                    "group_id": row["account__account_group_id"],
+                    "group_name": row["account__account_group__name"],
+                    "type": account_type,
+                    "sort": (
+                        account_type != ACCOUNT_TYPE_ASSET,
+                        row["account__account_group__sort_order"],
+                        row["account__account_group__name"],
+                        row["account__sort_order"],
+                        row["account__name"],
+                    ),
                     "deltas": {},
                 },
             )
             # Assets carry debit balances (dr - cr); liabilities credit balances (cr - dr)
-            sign = 1 if group["type"] == ACCOUNT_TYPE_ASSET else -1
-            group["deltas"][month] = group["deltas"].get(month, Decimal("0")) + sign * row["delta"]
+            sign = 1 if account_type == ACCOUNT_TYPE_ASSET else -1
+            account["deltas"][month] = account["deltas"].get(month, Decimal("0")) + sign * row["delta"]
 
         # Month axis
         months = []
@@ -386,18 +405,41 @@ class ReportService:
             current = (current + timedelta(days=32)).replace(day=1)
 
         first_month = start_date.replace(day=1)
-        asset_series = []
-        liability_series = []
-        for group in groups.values():
-            running = sum((amount for month, amount in group["deltas"].items() if month < first_month), Decimal("0"))
+        account_series = []
+        groups = {}  # group id -> {'name', 'type', 'values': [Decimal, ...]}
+        for account in sorted(accounts.values(), key=lambda a: a["sort"]):
+            opening = sum((amount for month, amount in account["deltas"].items() if month < first_month), Decimal("0"))
+            running = opening
             values = []
             for month_start, _month_end in months:
-                running += group["deltas"].get(month_start, Decimal("0"))
-                values.append(float(running))
-            if not any(values):
+                running += account["deltas"].get(month_start, Decimal("0"))
+                values.append(running)
+            if not opening and not any(values):
+                continue
+            group = groups.setdefault(
+                account["group_id"],
+                {"name": account["group_name"], "type": account["type"], "values": [Decimal("0")] * len(months)},
+            )
+            group["values"] = [total + value for total, value in zip(group["values"], values, strict=True)]
+            account_series.append(
+                {
+                    "id": account["id"],
+                    "name": account["name"],
+                    "group_id": account["group_id"],
+                    "group_name": account["group_name"],
+                    "type": account["type"],
+                    "opening": opening,
+                    "values": values,
+                }
+            )
+
+        asset_series = []
+        liability_series = []
+        for group_id, group in groups.items():
+            if not any(group["values"]):
                 continue
             target = asset_series if group["type"] == ACCOUNT_TYPE_ASSET else liability_series
-            target.append({"name": group["name"], "values": values})
+            target.append({"id": group_id, "name": group["name"], "values": group["values"]})
 
         for series in (asset_series, liability_series):
             series.sort(key=lambda s: s["values"][-1], reverse=True)
@@ -406,6 +448,7 @@ class ReportService:
             "labels": [month_end.isoformat() for _start, month_end in months],
             "asset_groups": asset_series,
             "liability_groups": liability_series,
+            "accounts": account_series,
         }
 
     def get_budget_vs_actual_chart_data(self, account, start_date, end_date):

@@ -15,6 +15,7 @@ from apps.books.decorators import login_and_book_required
 from .api import net_worth_payload, spending_payload
 from .consolidated import (
     COLUMN_LABELS,
+    AccountSelection,
     bucket_for,
     column_periods,
     net_worth_report,
@@ -126,13 +127,17 @@ def spending(request, team_slug, book_slug):
 
 @login_and_book_required
 def net_worth(request, team_slug, book_slug):
-    """Net Worth: what you own and owe at the end of a range, and what changed since its start."""
+    """
+    Net Worth: what you own and owe at the end of a range, and what changed since its start,
+    counting the accounts `?accounts=` / `?hide=` select (all of them by default).
+    """
     start_date, end_date = _parse_month_range(request)
     end_date = min(end_date, date.today())
     if start_date > end_date:
         start_date = end_date.replace(day=1)
 
-    report = net_worth_report(request.book, start_date, end_date)
+    selection = AccountSelection.from_params(request.GET)
+    report = net_worth_report(request.book, start_date, end_date, selection)
     return render(
         request,
         "reports/net_worth.html",
@@ -144,7 +149,8 @@ def net_worth(request, team_slug, book_slug):
             # The charts draw from the `GET …/reports/api/net-worth/` body for this range, embedded.
             "report_json": net_worth_payload(report, start_date, end_date),
             "drill_qs": _drill_qs(start_date, end_date),
-            "export_qs": urlencode({"as_of_date": end_date.isoformat()}),
+            "export_qs": urlencode({"as_of_date": end_date.isoformat(), **selection.query()}),
+            "filtered": len(report["selected_account_ids"]) < len(report["account_choices"]),
             "start_date": start_date,
             "end_date": end_date,
         },
@@ -180,13 +186,13 @@ def export_income_statement(request, team_slug, book_slug):
 
 @login_and_book_required
 def export_balance_sheet(request, team_slug, book_slug):
-    """Export balance sheet as CSV."""
+    """Export balance sheet as CSV, narrowed by `?accounts=` / `?hide=` as the Net Worth page is."""
     as_of_date_param = request.GET.get("as_of_date")
     try:
         as_of_date = datetime.strptime(as_of_date_param, "%Y-%m-%d").date() if as_of_date_param else date.today()
     except ValueError:
         as_of_date = date.today()
-    return export_balance_sheet_csv(request.book, as_of_date)
+    return export_balance_sheet_csv(request.book, as_of_date, AccountSelection.from_params(request.GET))
 
 
 @login_and_book_required

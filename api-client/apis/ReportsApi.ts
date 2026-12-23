@@ -28,7 +28,9 @@ import {
 export interface ReportsNetWorthRetrieveRequest {
     bookSlug: string;
     teamSlug: string;
+    accounts?: string;
     endMonth?: string;
+    hide?: string;
     startMonth?: string;
 }
 
@@ -46,7 +48,7 @@ export interface ReportsSpendingRetrieveRequest {
 export class ReportsApi extends runtime.BaseAPI {
 
     /**
-     * Net Worth: what you own and owe at the end of a range of whole months and what changed since its start, by section, group and account; the month-end trend and composition. The range defaults to the book\'s report timeframe, else the last 12 months; it never runs past today.
+     * Net Worth: what you own and owe at the end of a range of whole months and what changed since its start, by section, group and account; the month-end trend and composition. The range defaults to the book\'s report timeframe, else the last 12 months; it never runs past today. `accounts` or `hide` narrows every figure to a selection of asset/liability accounts (`account_choices` lists them).
      */
     async reportsNetWorthRetrieveRaw(requestParameters: ReportsNetWorthRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<NetWorthReport>> {
         if (requestParameters['bookSlug'] == null) {
@@ -65,8 +67,16 @@ export class ReportsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
+        if (requestParameters['accounts'] != null) {
+            queryParameters['accounts'] = requestParameters['accounts'];
+        }
+
         if (requestParameters['endMonth'] != null) {
             queryParameters['end_month'] = requestParameters['endMonth'];
+        }
+
+        if (requestParameters['hide'] != null) {
+            queryParameters['hide'] = requestParameters['hide'];
         }
 
         if (requestParameters['startMonth'] != null) {
@@ -94,7 +104,7 @@ export class ReportsApi extends runtime.BaseAPI {
     }
 
     /**
-     * Net Worth: what you own and owe at the end of a range of whole months and what changed since its start, by section, group and account; the month-end trend and composition. The range defaults to the book\'s report timeframe, else the last 12 months; it never runs past today.
+     * Net Worth: what you own and owe at the end of a range of whole months and what changed since its start, by section, group and account; the month-end trend and composition. The range defaults to the book\'s report timeframe, else the last 12 months; it never runs past today. `accounts` or `hide` narrows every figure to a selection of asset/liability accounts (`account_choices` lists them).
      */
     async reportsNetWorthRetrieve(requestParameters: ReportsNetWorthRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<NetWorthReport> {
         const response = await this.reportsNetWorthRetrieveRaw(requestParameters, initOverrides);

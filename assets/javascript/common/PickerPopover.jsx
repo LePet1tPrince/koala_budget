@@ -214,12 +214,18 @@ export const PresetList = ({ presets, active, onSelect, title = 'Presets' }) => 
 /**
  * The Cancel/Apply pair shared by the range pickers.
  */
-export const PickerActions = ({ onCancel, onApply, applyLabel = 'Apply' }) => (
+export const PickerActions = ({ onCancel, onApply, applyLabel = 'Apply', applyDisabled = false }) => (
   <div className="mt-2 flex justify-end gap-2 border-t border-base-300 pt-4">
     <button type="button" className="btn btn-ghost btn-sm rounded-lg" onClick={onCancel}>
       Cancel
     </button>
-    <button type="button" className="btn btn-primary btn-sm rounded-lg px-5" onClick={onApply}>
+    <button
+      type="button"
+      className="btn btn-primary btn-sm rounded-lg px-5"
+      onClick={onApply}
+      disabled={applyDisabled}
+      data-testid="picker-apply"
+    >
       {applyLabel}
     </button>
   </div>

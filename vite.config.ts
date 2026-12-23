@@ -61,6 +61,7 @@ export default defineConfig({
         // The report pages' charts, each loaded from the reports API (apps/reports/api.py).
         'spending-report': path.resolve(__dirname, './assets/javascript/reports/spending-report.js'),
         'net-worth-report': path.resolve(__dirname, './assets/javascript/reports/net-worth-report.js'),
+        'net-worth-account-picker': path.resolve(__dirname, './assets/javascript/reports/NetWorthAccountPicker.jsx'),
         'audit-log': path.resolve(__dirname, './assets/javascript/audit/audit-log.js'),
         'unassigned-pill': path.resolve(__dirname, './assets/javascript/unassigned/unassigned-pill.js'),
       },

@@ -1,27 +1,33 @@
 'use strict';
 /**
- * Net worth composition: a diverging stacked area. Every account group is a band
+ * Net worth by month: a diverging stacked bar per month-end. Every segment is
  * signed by what it does to net worth -- assets stack up from zero, debts stack
- * down from it -- and the net-worth line runs through the middle. The bands'
- * top edge is total assets, the bottom edge total debt, and at every month the
- * bands sum exactly to the line.
+ * down from it -- so a bar's top is what you own, its bottom what you owe, and a
+ * line marks their total wherever the two sides are both drawn.
  *
- * A group can cross zero (an overdrawn account, a card in credit). Chart.js
- * stacks each value only onto earlier values of the same sign, but an area's
- * `fill: '-1'` fills to the previous dataset's line whatever its sign, so a
- * mixed-sign series would paint across the wrong bands. Each group is therefore
- * split into a positive part (in the 'up' stack) and a negative part (in the
- * 'down' stack); the part on the unexpected side is hatched, and the legend and
- * tooltip still treat the group as one series.
+ * It draws the accounts the page's picker selected (the server sends only those):
+ * a segment per account group, or per account when they all sit in one group.
+ * Above every bar sits the selection's change from the month before, figure and
+ * arrow in the same green or red; the label shrinks to fit the bar's slot --
+ * arrow beside `+$1,235`, then arrow over `+$1.2K`, then the arrow alone, then
+ * nothing (`pickTier`).
+ *
+ * A group or account can cross zero (an overdrawn account, a card in credit):
+ * its part on the unexpected side is its own dataset, stacked beyond the bands
+ * on their natural side and hatched; the legend and tooltip still treat it as one.
  *
  * Hue order is per side and was run through the dataviz palette validator in
- * both modes (adjacent bands, including the pair meeting at zero):
+ * both modes (adjacent segments, including the pair meeting at zero):
  *   light: #e34948 #4a3aa7 #e87ba4 | #2a78d6 #eb6834 #1baf7a #eda100 #008300
  *   dark:  #e66767 #9085e9 #d55181 | #3987e5 #d95926 #199e70 #c98500 #008300
- * (listed bottom → top). The server folds each side to fit: 5 asset bands, 3 debt bands.
+ * (listed bottom → top). The server folds each side to fit (5 asset bands, 3 debt
+ * bands, a group's accounts the same) and gives each band and account a fixed
+ * `position`, ranked over every account, which is its hue: a selection never
+ * repaints what stays on the chart.
  */
 import Chart from 'chart.js/auto';
-import { GRID, currency, getInk, getSurface, isDarkTheme, monthLabel } from './chart-theme';
+import { formatMoney, formatMoneyShort, toCents } from '../common/amount';
+import { GRID, getInk, getSurface, isDarkTheme, monthLabel } from './chart-theme';
 
 // Nearest zero first.
 const ASSET_HUES = {
@@ -33,11 +39,26 @@ const DEBT_HUES = {
   dark: ['#d55181', '#9085e9', '#e66767'],
 };
 
-const signedCurrency = (value) => (value < 0 ? `−${currency(-value)}` : currency(value));
-const axisCurrency = (value) =>
-  value < 0 ? `−$${Math.abs(value).toLocaleString()}` : `$${Number(value).toLocaleString()}`;
+const GAP = 2; // px of surface between stacked segments
+const LABEL_FONT_SIZE = 11;
+const LABEL_SPACING = 4; // px kept clear between neighbouring labels
+const ARROW_WIDTH = 8;
+const ARROW_HEIGHT = 6;
+const ARROW_TEXT_GAP = 3;
+const TOP_ROOM = 30; // px above the plot for the tallest label: an arrow over a figure
 
+const hueFor = (type, slot) => {
+  const hues = (type === 'asset' ? ASSET_HUES : DEBT_HUES)[isDarkTheme() ? 'dark' : 'light'];
+  return hues[Math.min(slot, hues.length - 1)];
+};
+
+// The theme's own up/down colours, the ones the report table's change cells use.
+const statusColor = (name, fallback) =>
+  getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim() || fallback;
+
+const hatches = new Map();
 function hatch(color) {
+  if (hatches.has(color)) return hatches.get(color);
   const tile = document.createElement('canvas');
   tile.width = 8;
   tile.height = 8;
@@ -56,70 +77,148 @@ function hatch(color) {
   ctx.moveTo(6, 10);
   ctx.lineTo(10, 6);
   ctx.stroke();
-  return ctx.createPattern(tile, 'repeat');
+  const pattern = ctx.createPattern(tile, 'repeat');
+  hatches.set(color, pattern);
+  return pattern;
 }
 
-function groupColor(group) {
-  const mode = isDarkTheme() ? 'dark' : 'light';
-  const hues = group.type === 'asset' ? ASSET_HUES[mode] : DEBT_HUES[mode];
-  return hues[Math.min(group.slot, hues.length - 1)];
+/** Sum aligned value lists in cents, so a long stack never drifts by a float's worth. */
+const sumCents = (lists, length) => {
+  const totals = new Array(length).fill(0);
+  lists.forEach((values) => values.forEach((value, i) => (totals[i] += toCents(value))));
+  return totals;
+};
+
+/**
+ * The stacked segments for the selected accounts (each {name, type, values, slot}):
+ * the server's bands when they span groups; when they sit in one group, its
+ * accounts, those sharing a position (a folded tail) summed as `otherName`.
+ */
+function segmentsFor(model, otherName) {
+  if (new Set(model.accounts.map((account) => account.groupId)).size > 1) {
+    return model.bands.map((band) => ({ name: band.name, type: band.type, values: band.values, slot: band.position }));
+  }
+  const byPosition = new Map();
+  model.accounts.forEach((account) => {
+    byPosition.set(account.position, [...(byPosition.get(account.position) || []), account]);
+  });
+  return [...byPosition.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([position, members]) => ({
+      name: members.length === 1 ? members[0].name : otherName,
+      type: members[0].type,
+      slot: position,
+      values: sumCents(
+        members.map((account) => account.values),
+        model.labels.length,
+      ).map((cents) => cents / 100),
+    }))
+    .filter((segment) => segment.values.some((v) => v !== 0));
+}
+
+/** The selection's month-end totals and each month's change, from its accounts' balances (in cents). */
+function totalsFor(model) {
+  const totals = sumCents(
+    model.accounts.map((account) => account.values),
+    model.labels.length,
+  );
+  const opening = model.accounts.reduce((cents, account) => cents + toCents(account.opening), 0);
+  return {
+    totals: totals.map((cents) => cents / 100),
+    deltas: totals.map((cents, i) => (cents - (i === 0 ? opening : totals[i - 1])) / 100),
+  };
 }
 
 /**
- * One dataset per (group, sign) that has any value. Up-stack datasets come first
- * and down-stack ones after, each ordered nearest-zero first, so `fill: '-1'`
- * always points at the band directly beneath (or above) within the same stack.
+ * One bar dataset per (segment, side) with any value: first every segment's part
+ * on its natural side (assets up, debts down), then the crossed parts, so each
+ * stack runs natural segments from zero outwards and crossed ones beyond them.
+ * A line for the total joins them when any month draws on both sides.
  */
-function buildDatasets(groups) {
-  const up = [];
-  const down = [];
-  groups.forEach((group, groupIndex) => {
-    const positive = group.values.map((v) => Math.max(v, 0));
-    const negative = group.values.map((v) => Math.min(v, 0));
-    const natural = group.type === 'asset' ? 'up' : 'down';
-    if (positive.some((v) => v > 0)) {
-      up.push({ groupIndex, data: positive, crossed: natural !== 'up' });
-    }
-    if (negative.some((v) => v < 0)) {
-      down.push({ groupIndex, data: negative, crossed: natural !== 'down' });
-    }
+function buildDatasets(segments, totals, totalLabel) {
+  const natural = [];
+  const crossed = [];
+  segments.forEach((segment, index) => {
+    const up = segment.type === 'asset';
+    const own = segment.values.map((v) => ((up ? v > 0 : v < 0) ? v : null));
+    const other = segment.values.map((v) => ((up ? v < 0 : v > 0) ? v : null));
+    if (own.some((v) => v !== null)) natural.push({ index, data: own, crossed: false });
+    if (other.some((v) => v !== null)) crossed.push({ index, data: other, crossed: true });
   });
-  // Bands on their natural side sit next to zero; crossed ones stack beyond them.
-  const bySide = (a, b) => Number(a.crossed) - Number(b.crossed);
-  up.sort(bySide);
-  down.sort(bySide);
-
+  const parts = [...natural, ...crossed];
   const primary = new Set();
-  const toDataset = (part, stack, index) => {
-    const group = groups[part.groupIndex];
-    const isPrimary = !primary.has(part.groupIndex);
-    primary.add(part.groupIndex);
+  const bars = parts.map((part) => {
+    const isPrimary = !primary.has(part.index);
+    primary.add(part.index);
     return {
-      type: 'line',
-      label: group.name,
+      type: 'bar',
+      label: segments[part.index].name,
       data: part.data,
-      stack,
-      fill: index === 0 ? 'origin' : '-1',
-      groupIndex: part.groupIndex,
+      segment: part.index,
       crossed: part.crossed,
       primary: isPrimary,
-      borderWidth: 1.5,
-      pointRadius: 0,
-      pointHoverRadius: 0,
-      tension: 0,
+      stack: 'balances',
+      maxBarThickness: 24,
+      borderRadius: 4,
+      borderSkipped: 'start',
       order: 1,
     };
-  };
-  return [...up.map((p, i) => toDataset(p, 'up', i)), ...down.map((p, i) => toDataset(p, 'down', i))];
+  });
+
+  const length = totals.length;
+  const mixed = Array.from({ length }, (_, i) => {
+    const values = bars.map((bar) => bar.data[i]).filter((v) => v !== null);
+    return values.some((v) => v > 0) && values.some((v) => v < 0);
+  }).some(Boolean);
+  if (!mixed) return bars;
+  return [
+    ...bars,
+    {
+      type: 'line',
+      label: totalLabel,
+      data: totals,
+      stack: 'total',
+      isTotal: true,
+      borderWidth: 2,
+      pointRadius: 3,
+      pointBorderWidth: 2,
+      pointHoverRadius: 5,
+      tension: 0,
+      fill: false,
+      order: 0,
+    },
+  ];
+}
+
+/** Per month: the index of the outermost bar dataset on each side, and the top of the up stack. */
+function stackEdges(datasets, length) {
+  return Array.from({ length }, (_, i) => {
+    const edge = { top: null, bottom: null, upTotal: 0 };
+    datasets.forEach((dataset, index) => {
+      if (dataset.type !== 'bar') return;
+      const v = dataset.data[i];
+      if (v > 0) {
+        edge.top = index;
+        edge.upTotal += v;
+      } else if (v < 0) {
+        edge.bottom = index;
+      }
+    });
+    return edge;
+  });
 }
 
 // Every colour is set here, before the chart exists and again on a theme flip:
 // a dataset left without one would be painted by Chart.js's own Colors plugin.
-function applyColors(datasets, options, groups, canvas) {
+function applyColors(chart, canvas) {
   const ink = getInk(canvas);
   const surface = getSurface(canvas);
-  datasets.forEach((dataset) => {
-    if (dataset.isNetWorth) {
+  const state = chart.$netWorth;
+  state.ink = ink;
+  state.up = statusColor('success', '#0aac23');
+  state.down = statusColor('error', '#dc3c3d');
+  chart.data.datasets.forEach((dataset) => {
+    if (dataset.isTotal) {
       dataset.borderColor = ink;
       dataset.backgroundColor = ink;
       dataset.pointBackgroundColor = ink;
@@ -128,53 +227,164 @@ function applyColors(datasets, options, groups, canvas) {
       dataset.pointHoverBorderColor = surface;
       return;
     }
-    const color = groupColor(groups[dataset.groupIndex]);
+    const segment = state.segments[dataset.segment];
+    const color = hueFor(segment.type, segment.slot);
+    dataset.segmentColor = color;
     dataset.backgroundColor = dataset.crossed ? hatch(color) : color;
-    // A surface-coloured edge is the 2px gap that keeps adjacent bands apart.
+    // The gap between stacked segments is a surface-coloured edge on each
+    // segment's far side -- none on the outermost one, which keeps its rounded end.
     dataset.borderColor = surface;
+    dataset.borderWidth = (ctx) => {
+      const v = ctx.raw;
+      const edge = chart.$netWorth.edges[ctx.dataIndex];
+      if (!v || !edge) return 0;
+      if (v > 0) return ctx.datasetIndex === edge.top ? 0 : { top: GAP, right: 0, bottom: 0, left: 0 };
+      return ctx.datasetIndex === edge.bottom ? 0 : { top: 0, right: 0, bottom: GAP, left: 0 };
+    };
   });
-  options.plugins.legend.labels.color = ink;
-  options.scales.x.ticks.color = ink;
-  options.scales.y.ticks.color = ink;
-  options.scales.y.grid.color = (ctx) => (ctx.tick.value === 0 ? ink : GRID);
+  chart.options.plugins.legend.labels.color = ink;
+  chart.options.scales.x.ticks.color = ink;
+  chart.options.scales.y.ticks.color = ink;
+  chart.options.scales.y.grid.color = GRID;
 }
 
-function render(canvas, data) {
-  const groups = data.groups.map((group) => ({ ...group }));
-  let assetSlot = 0;
-  let debtSlot = 0;
-  groups.forEach((group) => {
-    group.slot = group.type === 'asset' ? assetSlot++ : debtSlot++;
-  });
+const labelFont = () => `600 ${LABEL_FONT_SIZE}px ${Chart.defaults.font.family}`;
 
-  const netWorth = {
-    type: 'line',
-    label: 'Net worth',
-    data: data.net_worth,
-    stack: 'net',
-    fill: false,
-    isNetWorth: true,
-    borderWidth: 2,
-    pointRadius: 3,
-    pointBorderWidth: 2,
-    pointHoverRadius: 5,
-    tension: 0,
-    order: 0,
-  };
-  const datasets = [...buildDatasets(groups), netWorth];
+/**
+ * The richest change label that fits every month's slot: the arrow beside the
+ * whole figure, then the arrow over a compact one, then the arrow alone; null
+ * when even the arrow would collide. One tier for every bar, so neighbouring
+ * labels never mix styles.
+ */
+const TIERS = [
+  { name: 'figure', text: (d) => formatMoneyShort(d, { plus: true }), stacked: false },
+  { name: 'compact', text: (d) => formatMoneyShort(d, { plus: true, compact: true }), stacked: true },
+];
+const labelWidth = (ctx, tier, delta) =>
+  ctx.measureText(tier.text(delta)).width + (tier.stacked ? 0 : ARROW_WIDTH + ARROW_TEXT_GAP);
 
-  const toggleGroup = (chart, groupIndex) => {
-    const indices = chart.data.datasets
-      .map((dataset, i) => (dataset.groupIndex === groupIndex ? i : -1))
-      .filter((i) => i >= 0);
-    const show = !indices.every((i) => chart.isDatasetVisible(i));
-    indices.forEach((i) => chart.setDatasetVisibility(i, show));
-    chart.update();
-  };
+function pickTier(ctx, deltas, slot) {
+  const room = slot - LABEL_SPACING;
+  const fitting = TIERS.find((tier) => Math.max(...deltas.map((d) => labelWidth(ctx, tier, d))) <= room);
+  if (fitting) return fitting;
+  return ARROW_WIDTH <= room ? { name: 'arrow', text: null } : null;
+}
+
+/** A change's colour: the theme's up / down, or muted ink for none. */
+const changeColor = (delta, state) => (delta > 0 ? state.up : delta < 0 ? state.down : state.ink);
+
+function drawArrow(ctx, x, bottom, delta, state) {
+  ctx.beginPath();
+  if (delta > 0) {
+    ctx.fillStyle = state.up;
+    ctx.moveTo(x - ARROW_WIDTH / 2, bottom);
+    ctx.lineTo(x + ARROW_WIDTH / 2, bottom);
+    ctx.lineTo(x, bottom - ARROW_HEIGHT);
+  } else if (delta < 0) {
+    ctx.fillStyle = state.down;
+    ctx.moveTo(x - ARROW_WIDTH / 2, bottom - ARROW_HEIGHT);
+    ctx.lineTo(x + ARROW_WIDTH / 2, bottom - ARROW_HEIGHT);
+    ctx.lineTo(x, bottom);
+  } else {
+    // No change: a short level dash in ink.
+    ctx.fillStyle = state.ink;
+    ctx.globalAlpha = 0.5;
+    ctx.rect(x - ARROW_WIDTH / 2, bottom - ARROW_HEIGHT / 2 - 1, ARROW_WIDTH, 2);
+  }
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** The zero baseline over the bars, and each month's change from the month before above its bar. */
+const changeLabels = {
+  id: 'netWorthChangeLabels',
+  afterInit(chart) {
+    // The tallest label's room goes between the legend and the plot; layout
+    // padding would sit above the legend, leaving labels to run into it.
+    const { legend } = chart;
+    if (!legend) return;
+    const fit = legend.fit;
+    legend.fit = function fitWithLabelRoom() {
+      fit.call(this);
+      if (this.options.display) this.height += TOP_ROOM;
+    };
+  },
+  afterDatasetsDraw(chart) {
+    const state = chart.$netWorth;
+    if (!state) return;
+    const { ctx, chartArea, scales } = chart;
+    const { x, y } = scales;
+
+    const zero = y.getPixelForValue(0);
+    if (zero >= chartArea.top && zero <= chartArea.bottom) {
+      ctx.save();
+      ctx.strokeStyle = state.ink;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, Math.round(zero) + 0.5);
+      ctx.lineTo(chartArea.right, Math.round(zero) + 0.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const { deltas, edges } = state;
+    const slot = deltas.length > 1 ? Math.abs(x.getPixelForValue(1) - x.getPixelForValue(0)) : chartArea.width;
+    ctx.save();
+    ctx.font = labelFont();
+    const tier = pickTier(ctx, deltas, slot);
+    // Which tier drew, for tests and inspection: figure / compact / arrow / none.
+    const drawn = tier ? tier.name : 'none';
+    if (chart.canvas.dataset.changeLabels !== drawn) chart.canvas.dataset.changeLabels = drawn;
+    if (!tier) {
+      ctx.restore();
+      return;
+    }
+    const lift = state.hasTotal ? 8 : 4; // clear of the total line's point
+    ctx.textBaseline = 'alphabetic';
+    deltas.forEach((delta, i) => {
+      const centre = x.getPixelForValue(i);
+      const bottom = y.getPixelForValue(edges[i].upTotal) - lift;
+      if (!tier.text) {
+        drawArrow(ctx, centre, bottom, delta, state);
+        return;
+      }
+      const text = tier.text(delta);
+      const width = labelWidth(ctx, tier, delta);
+      // Centred on the bar, but never past the canvas edge at either end.
+      const left = Math.min(Math.max(centre - width / 2, 0), chart.width - width);
+      // The figure wears its arrow's colour; no change stays in muted ink.
+      ctx.fillStyle = changeColor(delta, state);
+      ctx.globalAlpha = delta === 0 ? 0.7 : 1;
+      ctx.textAlign = 'left';
+      if (tier.stacked) {
+        ctx.fillText(text, left, bottom);
+        drawArrow(ctx, left + width / 2, bottom - LABEL_FONT_SIZE - ARROW_TEXT_GAP, delta, state);
+      } else {
+        ctx.fillText(text, left + ARROW_WIDTH + ARROW_TEXT_GAP, bottom);
+        drawArrow(ctx, left + ARROW_WIDTH / 2, bottom - 2, delta, state);
+      }
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+  },
+};
+
+/**
+ * The Net Worth chart. `model`: {labels: [ISO month end], bands: [{name, type, values, position}],
+ * accounts: [{id, name, groupId, type, opening, values, position}]} -- the selected accounts,
+ * numbers signed as the contribution to net worth. `totalLabel` names their total.
+ */
+export function drawCompositionChart(canvas, model, totalLabel) {
+  if (!model.bands.length) return null;
+  const otherName = canvas.dataset.otherLabel || 'Other accounts';
+  const changeName = canvas.dataset.changeLabel || 'Change from previous month';
+  const baseAria = canvas.getAttribute('aria-label') || '';
 
   const options = {
     responsive: true,
     maintainAspectRatio: false,
+    layout: { padding: { top: TOP_ROOM } },
     interaction: { mode: 'index', intersect: false },
     plugins: {
       legend: {
@@ -182,63 +392,64 @@ function render(canvas, data) {
           usePointStyle: true,
           pointStyle: 'rectRounded',
           boxHeight: 8,
-          // One entry per group (a group may be two datasets), then the line.
+          // One entry per segment (a segment may be two datasets), then the line.
           generateLabels: (c) => {
-            const items = groups.map((group, groupIndex) => {
-              const indices = c.data.datasets
-                .map((d, i) => (d.groupIndex === groupIndex ? i : -1))
-                .filter((i) => i >= 0);
-              const color = groupColor(group);
+            const state = c.$netWorth;
+            if (!state) return []; // the first, empty draw before `show`
+            const items = state.segments.map((segment) => {
+              const color = hueFor(segment.type, segment.slot);
               return {
-                text: group.name,
+                text: segment.name,
                 fillStyle: color,
                 strokeStyle: color,
                 fontColor: c.options.plugins.legend.labels.color,
-                hidden: indices.every((i) => !c.isDatasetVisible(i)),
-                groupIndex,
+                hidden: false,
               };
             });
-            const lineIndex = c.data.datasets.findIndex((d) => d.isNetWorth);
-            items.push({
-              text: 'Net worth',
-              fillStyle: c.data.datasets[lineIndex].borderColor,
-              strokeStyle: c.data.datasets[lineIndex].borderColor,
-              fontColor: c.options.plugins.legend.labels.color,
-              pointStyle: 'line',
-              lineWidth: 2,
-              hidden: !c.isDatasetVisible(lineIndex),
-              datasetIndex: lineIndex,
-            });
+            const total = c.data.datasets.find((d) => d.isTotal);
+            if (total) {
+              items.push({
+                text: total.label,
+                fillStyle: total.borderColor,
+                strokeStyle: total.borderColor,
+                fontColor: c.options.plugins.legend.labels.color,
+                pointStyle: 'line',
+                lineWidth: 2,
+                hidden: false,
+              });
+            }
             return items;
           },
         },
-        onClick: (event, item, legend) => {
-          const c = legend.chart;
-          if (item.groupIndex !== undefined) {
-            toggleGroup(c, item.groupIndex);
-          } else {
-            c.setDatasetVisibility(item.datasetIndex, !c.isDatasetVisible(item.datasetIndex));
-            c.update();
-          }
-        },
+        // The picker narrows the chart; the legend only names what is drawn.
+        onClick: () => {},
       },
       tooltip: {
-        // One line per group with its whole signed balance, whichever part is hovered.
-        filter: (item) =>
-          !item.dataset.isNetWorth &&
-          item.dataset.primary &&
-          groups[item.dataset.groupIndex].values[item.dataIndex] !== 0,
-        itemSort: (a, b) => a.dataset.groupIndex - b.dataset.groupIndex,
+        // One line per segment with its whole signed balance, whichever part is hovered.
+        filter: (item) => {
+          if (item.dataset.isTotal || !item.dataset.primary) return false;
+          return item.chart.$netWorth.segments[item.dataset.segment].values[item.dataIndex] !== 0;
+        },
+        itemSort: (a, b) => a.dataset.segment - b.dataset.segment,
         callbacks: {
           label: (item) => {
-            const group = groups[item.dataset.groupIndex];
-            return `${group.name}: ${signedCurrency(group.values[item.dataIndex])}`;
+            const segment = item.chart.$netWorth.segments[item.dataset.segment];
+            return `${segment.name}: ${formatMoney(segment.values[item.dataIndex])}`;
           },
           labelColor: (item) => {
-            const color = groupColor(groups[item.dataset.groupIndex]);
+            const color = item.dataset.segmentColor;
             return { borderColor: color, backgroundColor: color };
           },
-          footer: (items) => (items.length ? `Net worth: ${signedCurrency(data.net_worth[items[0].dataIndex])}` : ''),
+          footer: (items) => {
+            if (!items.length) return '';
+            const state = items[0].chart.$netWorth;
+            const i = items[0].dataIndex;
+            const delta = state.deltas[i];
+            const lines = [];
+            if (state.segments.length > 1) lines.push(`${state.totalLabel}: ${formatMoney(state.totals[i])}`);
+            lines.push(`${changeName}: ${delta > 0 ? '+' : ''}${formatMoney(delta)}`);
+            return lines;
+          },
         },
       },
     },
@@ -248,33 +459,47 @@ function render(canvas, data) {
         stacked: true,
         border: { display: false },
         grid: {},
-        ticks: { callback: axisCurrency },
+        // One style per axis: compact once the axis reaches 10,000 either way.
+        ticks: {
+          callback(value) {
+            return formatMoneyShort(value, { compact: Math.max(Math.abs(this.max), Math.abs(this.min)) >= 10000 });
+          },
+        },
       },
     },
   };
-  applyColors(datasets, options, groups, canvas);
-  const chart = new Chart(canvas, { data: { labels: data.labels.map(monthLabel), datasets }, options });
+
+  const chart = new Chart(canvas, {
+    type: 'bar',
+    data: { labels: model.labels.map(monthLabel), datasets: [] },
+    options,
+    plugins: [changeLabels],
+  });
+
+  const segments = segmentsFor(model, otherName);
+  const { totals, deltas } = totalsFor(model);
+  const datasets = buildDatasets(segments, totals, totalLabel);
+  chart.$netWorth = {
+    segments,
+    totals,
+    deltas,
+    totalLabel,
+    hasTotal: datasets.some((d) => d.isTotal),
+    edges: stackEdges(datasets, model.labels.length),
+  };
+  chart.data.datasets = datasets;
+  // A single segment with no total line needs no legend: the picker names it.
+  const legendShown = segments.length > 1 || chart.$netWorth.hasTotal;
+  chart.options.plugins.legend.display = legendShown;
+  chart.options.layout.padding.top = legendShown ? 0 : TOP_ROOM; // else the legend holds the room
+  applyColors(chart, canvas);
+  if (totalLabel) canvas.setAttribute('aria-label', `${baseAria}: ${totalLabel}`);
+  chart.update();
 
   new MutationObserver(() => {
-    applyColors(chart.data.datasets, chart.options, groups, canvas);
+    applyColors(chart, canvas);
     chart.update('none');
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-}
 
-/**
- * The Net Worth composition chart. `data`: {labels: [ISO month end], groups: [{name, type, values}],
- * net_worth} -- numbers.
- */
-export function drawCompositionChart(canvas, data) {
-  if (!data.groups || !data.groups.length) return;
-
-  // The canvas may start in a hidden view, where Chart.js would size it 0×0:
-  // build it the first time it is actually on screen.
-  const observer = new IntersectionObserver((entries) => {
-    if (entries.some((entry) => entry.isIntersecting)) {
-      observer.disconnect();
-      render(canvas, data);
-    }
-  });
-  observer.observe(canvas);
+  return chart;
 }
