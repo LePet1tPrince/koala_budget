@@ -1,5 +1,6 @@
 {% load i18n %}
 {% load icons %}
+{% load currency_tags %}
 {% comment %}
   Shared by the desktop sidebar (web/components/app_nav.html) and the mobile
   dropdown (web/components/top_nav_app.html). Plain anchors, not daisyUI `menu`
@@ -32,12 +33,16 @@
       </a>
       {% comment %}
         The count is its own link, straight into Categorize Mode: what is waiting
-        is the reason to open it.
+        is the reason to open it. Always rendered, hidden at zero: the Inbox page
+        updates it and the accounts' figures below after a write
+        (assets/javascript/nav/inbox-nav.js).
       {% endcomment %}
-      {% if inbox_count %}
+      {% if nav_feed_institutions or inbox_count %}
         <a href="{% url 'bank_feed:categorize_mode' nav_team.slug nav_book.slug %}"
            class="badge badge-sm badge-soft badge-warning mr-2 hover:badge-warning"
            title="{% blocktranslate trimmed count counter=inbox_count %}Sort {{ counter }} transaction in Categorize Mode{% plural %}Sort {{ counter }} transactions in Categorize Mode{% endblocktranslate %}"
+           {% if not inbox_count %}hidden{% endif %}
+           data-nav-inbox-count
            data-testid="inbox-count">{{ inbox_count }}</a>
       {% endif %}
       {% if nav_feed_institutions %}
@@ -49,19 +54,30 @@
       {% endif %}
     </div>
     {% if nav_feed_institutions %}
-      <div x-ref="panel" x-show="open" x-cloak class="side-sub" :class="flyout ? 'side-flyout' : 'flex flex-col gap-0.5'" :style="flyout ? panelStyle : ''">
+      <div x-ref="panel" x-show="open" x-cloak class="side-sub" :class="flyout ? 'side-flyout side-flyout-wide' : 'flex flex-col gap-0.5'" :style="flyout ? panelStyle : ''">
         <div class="side-flyout-title">{% translate "Inbox" %}</div>
         {% for institution in nav_feed_institutions %}
           <div class="side-sublabel">{% if institution.name %}{{ institution.name }}{% else %}{% translate "Other" %}{% endif %}</div>
           {% for account in institution.accounts %}
             <a href="{% url 'bank_feed:bank_feed_home' nav_team.slug nav_book.slug %}?account={{ account.id }}"
                class="side-link side-link-sub" data-testid="nav-inbox-account-{{ account.id }}">
-              {% if account.is_bank_account %}
-                {% icon "university" class="inline-block shrink-0 w-4 h-4" %}
-              {% else %}
-                {% icon "credit-card" class="inline-block shrink-0 w-4 h-4" %}
-              {% endif %}
-              <span class="truncate">{{ account.name }}</span>
+              <span class="relative shrink-0">
+                {% if account.is_bank_account %}
+                  {% icon "university" class="block w-4 h-4" %}
+                {% else %}
+                  {% icon "credit-card" class="block w-4 h-4" %}
+                {% endif %}
+                <span class="side-count" {% if not account.uncategorized_count %}hidden{% endif %}
+                      title="{% translate 'Transactions to review' %}"
+                      data-testid="nav-inbox-account-count-{{ account.id }}">
+                  <span data-nav-account-count="{{ account.id }}">{% if account.uncategorized_count > 99 %}99+{% else %}{{ account.uncategorized_count }}{% endif %}</span>
+                  <span class="sr-only">{% translate "to review" %}</span>
+                </span>
+              </span>
+              <span class="min-w-0 flex-1 truncate" title="{{ account.name }}">{{ account.name }}</span>
+              <span class="shrink-0 text-xs tabular-nums text-base-content/70"
+                    data-nav-account-balance="{{ account.id }}"
+                    data-testid="nav-inbox-account-balance-{{ account.id }}">{{ account.balance|currency }}</span>
             </a>
           {% endfor %}
         {% endfor %}

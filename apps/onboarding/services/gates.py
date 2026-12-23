@@ -64,10 +64,9 @@ TASKS: tuple[Task, ...] = (
         auto_detected=True,
         url_name="bank_feed:bank_feed_home",
         blurb=_("Pick an account, then Upload CSV. No statement handy? Grab the sample file."),
-        # The account cards, not the upload button: the upload control only exists
-        # once an account is selected, so anchoring there would point at nothing on
-        # the page the user actually lands on.
-        anchor='[data-testid^="account-card-"]',
+        # The account filter, not the upload item: that one sits inside the closed
+        # "More actions" menu, so anchoring there would point at nothing.
+        anchor='[data-testid="account-filter-btn"]',
     ),
     Task(
         "categorize",

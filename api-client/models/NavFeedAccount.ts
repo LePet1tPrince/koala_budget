@@ -37,6 +37,18 @@ export interface NavFeedAccount {
      * @memberof NavFeedAccount
      */
     isBankAccount: boolean;
+    /**
+     * Categorized balance; negative when money is owed.
+     * @type {string}
+     * @memberof NavFeedAccount
+     */
+    balance: string;
+    /**
+     * Transactions waiting for review in this account.
+     * @type {number}
+     * @memberof NavFeedAccount
+     */
+    uncategorizedCount: number;
 }
 
 /**
@@ -46,6 +58,8 @@ export function instanceOfNavFeedAccount(value: object): value is NavFeedAccount
     if (!('id' in value) || value['id'] === undefined) return false;
     if (!('name' in value) || value['name'] === undefined) return false;
     if (!('isBankAccount' in value) || value['isBankAccount'] === undefined) return false;
+    if (!('balance' in value) || value['balance'] === undefined) return false;
+    if (!('uncategorizedCount' in value) || value['uncategorizedCount'] === undefined) return false;
     return true;
 }
 
@@ -62,6 +76,8 @@ export function NavFeedAccountFromJSONTyped(json: any, ignoreDiscriminator: bool
         'id': json['id'],
         'name': json['name'],
         'isBankAccount': json['is_bank_account'],
+        'balance': json['balance'],
+        'uncategorizedCount': json['uncategorized_count'],
     };
 }
 
@@ -79,6 +95,8 @@ export function NavFeedAccountFromJSONTyped(json: any, ignoreDiscriminator: bool
         'id': value['id'],
         'name': value['name'],
         'is_bank_account': value['isBankAccount'],
+        'balance': value['balance'],
+        'uncategorized_count': value['uncategorizedCount'],
     };
 }
 

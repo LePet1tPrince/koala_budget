@@ -199,7 +199,7 @@ def test_a_line_that_left_a_finished_statement_marks_it_changed(
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(account.id)
+    feed.select_account(account.id)
     feed.wait_for_table()
     expect(authenticated_page.locator("[data-testid='reconciled-through']")).to_contain_text("Changed")
 

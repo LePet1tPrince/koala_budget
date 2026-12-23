@@ -226,7 +226,7 @@ def test_imported_transactions_land_in_the_account_feeds(import_page, tiny_expor
 
     feed = BankFeedPage(import_page.page, import_page.base_url)
     feed.goto(book)
-    feed.click_account_card(chequing.id)
+    feed.select_account(chequing.id)
     feed.wait_for_table()
     assert feed.has_row_matching("Weekly shop")
 

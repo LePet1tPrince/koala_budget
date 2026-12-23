@@ -76,6 +76,7 @@ from .services.categorize_queue import build_queue
 from .services.category_usage import category_usage
 from .services.csv_upload import create_transactions, parse_file, preview_transactions, validate_date_column
 from .services.manual import create_manual_transaction
+from .services.nav import uncategorized_counts
 from .services.sample_csv import build_sample_csv
 from .services.similar_transactions import suggest_categories
 from .services.splits import check_legs_total, parse_legs
@@ -105,18 +106,7 @@ def _annotate_feed_account_activity(accounts, book):
     balances: bank_transactions and journal_lines are different reverse relations, so annotating
     both in one query would cross-multiply their rows per account.
     """
-    uncategorized_counts = dict(
-        BankTransaction.objects.filter(
-            book=book,
-            account__has_feed=True,
-            account__is_hidden=False,
-            journal_entry__isnull=True,
-            is_void=False,
-        )
-        .values("account_id")
-        .annotate(count=Count("id"))
-        .values_list("account_id", "count")
-    )
+    counts = uncategorized_counts(book)
     latest_transaction_dates = dict(
         BankTransaction.objects.filter(
             book=book,
@@ -152,7 +142,7 @@ def _annotate_feed_account_activity(accounts, book):
     intact = intact_map(list(last_statements.values()))
 
     for account in accounts:
-        account.uncategorized_count = uncategorized_counts.get(account.id, 0)
+        account.uncategorized_count = counts.get(account.id, 0)
         account.latest_transaction_date = latest_transaction_dates.get(account.id)
         account.latest_reconciled_date = latest_reconciled_dates.get(account.id)
         statement = last_statements.get(account.id)

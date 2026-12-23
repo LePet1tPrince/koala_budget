@@ -61,7 +61,7 @@ def test_split_row_shows_a_split_badge(requires_vite, authenticated_page: Page, 
     """A split says so in the feed, rather than showing one leg as its category."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
 
     assert feed.split_badge_text(split_fixture["split"].id) == "Split (2)"
     assert not feed.has_split_badge(split_fixture["plain"].id)
@@ -71,7 +71,7 @@ def test_split_row_shows_a_split_badge(requires_vite, authenticated_page: Page, 
 def test_opening_a_split_shows_its_legs(requires_vite, authenticated_page: Page, live_server, split_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
     feed.open_row(split_fixture["split"].id)
 
     assert feed.has_split_editor()
@@ -84,7 +84,7 @@ def test_unbalanced_split_cannot_be_saved(requires_vite, authenticated_page: Pag
     """The shortfall is named, and Save stays disabled until it is gone."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
     feed.open_row(split_fixture["split"].id)
 
     feed.set_split_amount(0, "100.00")
@@ -101,7 +101,7 @@ def test_unbalanced_split_cannot_be_saved(requires_vite, authenticated_page: Pag
 def test_reapportioning_a_split_saves(requires_vite, authenticated_page: Page, live_server, split_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
     feed.open_row(split_fixture["split"].id)
 
     feed.set_split_amount(0, "100.00")
@@ -119,7 +119,7 @@ def test_reapportioning_a_split_saves(requires_vite, authenticated_page: Page, l
 def test_adding_a_leg_to_a_split(requires_vite, authenticated_page: Page, live_server, split_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
     feed.open_row(split_fixture["split"].id)
 
     feed.set_split_amount(0, "100.00")
@@ -145,7 +145,7 @@ def test_splitting_an_uncategorized_transaction(requires_vite, authenticated_pag
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(account.id)
+    feed.select_account(account.id)
     feed.open_row(row.id)
 
     feed.start_split()
@@ -170,7 +170,7 @@ def test_splitting_an_uncategorized_transaction(requires_vite, authenticated_pag
 def test_remove_split_collapses_to_the_largest_leg(requires_vite, authenticated_page: Page, live_server, split_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
     feed.open_row(split_fixture["split"].id)
 
     feed.remove_split()
@@ -190,7 +190,7 @@ def test_a_split_cannot_be_reduced_below_two_legs(requires_vite, authenticated_p
     """Removing the second-to-last leg is blocked; Remove split is the way out."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(split_fixture["team"].default_book)
-    feed.click_account_card(split_fixture["account"].id)
+    feed.select_account(split_fixture["account"].id)
     feed.open_row(split_fixture["split"].id)
 
     remove_first = authenticated_page.locator("[data-testid='split-remove-0']")

@@ -77,7 +77,7 @@
       </a>
       <a href="{% url 'bank_feed:bank_feed_home' nav_team.slug nav_book.slug %}" {% if active_tab == 'bank-feed' %}class="dock-active"{% endif %}>
         <span class="indicator">
-          {% if inbox_count %}<span class="indicator-item badge badge-primary badge-xs">{{ inbox_count }}</span>{% endif %}
+          <span class="indicator-item badge badge-primary badge-xs" {% if not inbox_count %}hidden{% endif %} data-nav-inbox-count>{{ inbox_count }}</span>
           {% icon "inbox" class="inline-block shrink-0 w-4 h-4" %}
         </span>
         <span class="dock-label">{% translate "Inbox" %}</span>

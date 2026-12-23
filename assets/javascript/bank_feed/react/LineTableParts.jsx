@@ -149,7 +149,8 @@ export const AccountFilter = ({
   const toggle = (id) => {
     const next = chosen.has(id) ? selected.filter((a) => a !== id) : [...selected, id];
     // Every account ticked is the same as none: say "All accounts" rather than a list.
-    onChange(next.length === accounts.length ? [] : next);
+    // Not with a single account, which could then never be picked.
+    onChange(accounts.length > 1 && next.length === accounts.length ? [] : next);
   };
 
   return (
