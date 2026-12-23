@@ -11,10 +11,11 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts.models import ACCOUNT_TYPE_EXPENSE, ACCOUNT_TYPE_INCOME, Account, AccountGroup
+from apps.budget.figures import meter
 from apps.budget.ledger import budget_amount, budgeted_in_month, set_budget, set_goal_allocation
 from apps.budget.models import Goal
 from apps.journal.models import JournalEntry, JournalLine
@@ -327,3 +328,20 @@ class RememberedMonthTest(BudgetApiFixture):
         # A new in-place change is a new cookie value, and wins again.
         self.client.cookies["budget_month"] = "2025-08-01.def2"
         self.assertEqual(self.page(), date(2025, 8, 1))
+
+
+class MeterTest(SimpleTestCase):
+    """The colour of a row's progress fill: expense goes red past its budget, income turns green on reaching it."""
+
+    def bad(self, account_type, budgeted, actual, available):
+        return meter(account_type, Decimal(budgeted), Decimal(actual), Decimal(available))["bad"]
+
+    def test_expense_is_red_only_once_overspent(self):
+        self.assertFalse(self.bad(ACCOUNT_TYPE_EXPENSE, "100", "60", "40"))
+        self.assertFalse(self.bad(ACCOUNT_TYPE_EXPENSE, "100", "100", "0"))
+        self.assertTrue(self.bad(ACCOUNT_TYPE_EXPENSE, "100", "120", "-20"))
+
+    def test_income_is_red_until_the_expected_amount_is_in(self):
+        self.assertTrue(self.bad(ACCOUNT_TYPE_INCOME, "100", "60", "-40"))
+        self.assertFalse(self.bad(ACCOUNT_TYPE_INCOME, "100", "100", "0"))
+        self.assertFalse(self.bad(ACCOUNT_TYPE_INCOME, "100", "120", "20"))

@@ -123,7 +123,8 @@ export function cellsFromFigures(figures) {
         put(`row:${id}:available`, row.available, { toned: true, income });
         cells[`row:${id}:meter`] = {
           value: row.meter.label,
-          tone: row.meter.over ? 'neg' : '',
+          // Income turns the colours round: red until the expected amount has arrived.
+          tone: (income ? Number(row.actual) < Number(row.budgeted) : row.meter.over) ? 'neg' : '',
           width: row.meter.width,
         };
         // Not rendered — the Auto-Assign confirm dialog reads it off the row checkbox.
@@ -168,13 +169,13 @@ function flash(el) {
   el.classList.add('budget-cell-flash');
 }
 
-// A row's progress bar: the fill's width animates in CSS, the label is its %.
+// A row's progress fill: its width animates in CSS, the (screen-reader) label is its %.
 function paintMeter(el, cell) {
   const fill = el.querySelector('.budget-meter-fill');
   const label = el.querySelector('.budget-meter-label');
   if (fill) fill.style.width = `${cell.width}%`;
   if (label) label.textContent = cell.value;
-  if (!el.classList.contains('is-income')) el.classList.toggle('is-over', cell.tone === 'neg');
+  el.classList.toggle('is-bad', cell.tone === 'neg');
 }
 
 /**
