@@ -40,11 +40,23 @@ export interface CompositionBand {
      */
     type: OpeningBalanceAccountTypeEnum;
     /**
-     * Signed as the contribution to net worth (debts negative), aligned with `dates`.
+     * The selected accounts' month-end balance, signed as the contribution to net worth (debts negative), aligned with `dates`.
      * @type {Array<string>}
      * @memberof CompositionBand
      */
     values: Array<string>;
+    /**
+     * The account groups it covers.
+     * @type {Array<number>}
+     * @memberof CompositionBand
+     */
+    groupIds: Array<number>;
+    /**
+     * Its place on its side among every account's bands, largest first, whatever the selection.
+     * @type {number}
+     * @memberof CompositionBand
+     */
+    position: number;
 }
 
 
@@ -56,6 +68,8 @@ export function instanceOfCompositionBand(value: object): value is CompositionBa
     if (!('name' in value) || value['name'] === undefined) return false;
     if (!('type' in value) || value['type'] === undefined) return false;
     if (!('values' in value) || value['values'] === undefined) return false;
+    if (!('groupIds' in value) || value['groupIds'] === undefined) return false;
+    if (!('position' in value) || value['position'] === undefined) return false;
     return true;
 }
 
@@ -72,6 +86,8 @@ export function CompositionBandFromJSONTyped(json: any, ignoreDiscriminator: boo
         'name': json['name'],
         'type': OpeningBalanceAccountTypeEnumFromJSON(json['type']),
         'values': json['values'],
+        'groupIds': json['group_ids'],
+        'position': json['position'],
     };
 }
 
@@ -89,6 +105,8 @@ export function CompositionBandFromJSONTyped(json: any, ignoreDiscriminator: boo
         'name': value['name'],
         'type': OpeningBalanceAccountTypeEnumToJSON(value['type']),
         'values': value['values'],
+        'group_ids': value['groupIds'],
+        'position': value['position'],
     };
 }
 

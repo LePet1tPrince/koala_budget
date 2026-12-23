@@ -6,11 +6,15 @@ import { ACCOUNT_TYPES, ChoiceButtons, Field, ManageModal, Toggle, useSubmit } f
 // Only assets and liabilities are held at an institution or come in through a feed.
 const HELD_TYPES = new Set(['asset', 'liability']);
 
+// The group picker's last choice: name a new group here, created when the account is saved.
+const NEW_GROUP = 'new';
+
 /**
  * Create or edit an account: name, type, group, institution, feed and (editing)
- * hidden. `accountId` null creates one; `defaults` ({ name, accountType,
- * accountGroup, institution }) pre-fill a new one. Calls `onSaved(account)` with
- * the saved `ManagedAccount`, `onDeleted()` after a delete.
+ * hidden. The group can be a new one, named in place. `accountId` null creates
+ * one; `defaults` ({ name, accountType, accountGroup, institution }) pre-fill a
+ * new one. Calls `onSaved(account)` with the saved `ManagedAccount`,
+ * `onDeleted()` after a delete.
  */
 export default function AccountModal({
   book,
@@ -29,11 +33,13 @@ export default function AccountModal({
   const [name, setName] = useState(defaults.name || '');
   const [accountType, setAccountType] = useState(defaults.accountType || '');
   const [groupId, setGroupId] = useState(defaults.accountGroup ? Number(defaults.accountGroup) : null);
+  const [newGroupName, setNewGroupName] = useState('');
   const [institution, setInstitution] = useState(defaults.institution ? Number(defaults.institution) : null);
   const [hasFeed, setHasFeed] = useState(null); // null: the server's default for the type
   const [isHidden, setIsHidden] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [busy, errors, run] = useSubmit();
+  const [, groupErrors, runGroup] = useSubmit(); // kept apart: both answer with a `name` error
 
   useEffect(() => {
     const params = book.params;
@@ -68,17 +74,36 @@ export default function AccountModal({
   );
   const held = HELD_TYPES.has(accountType);
   const fixed = Boolean(loaded && (loaded.isSystem || loaded.isGoal));
+  const addingGroup = groupId === NEW_GROUP;
+  const newGroupErrors = addingGroup ? groupErrors : {};
 
   const pickType = (key) => {
     if (key === accountType) return;
     setAccountType(key);
     const ofType = (groups || []).filter((g) => g.accountType === key);
-    setGroupId(ofType.length === 1 ? ofType[0].id : null);
+    if (ofType.length === 0) setGroupId(NEW_GROUP);
+    else setGroupId(ofType.length === 1 ? ofType[0].id : null);
+  };
+
+  // The id to save the account under, creating the new group first. Once created it is an
+  // ordinary picked group, so retrying a failed account save doesn't create it twice.
+  const resolveGroup = async () => {
+    if (!addingGroup) return groupId;
+    const group = await runGroup(() =>
+      api.accountsGroupsCreate({ ...book.params, managedAccountGroup: { name: newGroupName.trim(), accountType } }),
+    );
+    if (!group) return null;
+    setGroups((current) => [...current, group]);
+    setGroupId(group.id);
+    setNewGroupName('');
+    return group.id;
   };
 
   const save = () =>
     run(async () => {
-      const body = { name: name.trim(), accountGroup: groupId, institution: held ? institution : null };
+      const accountGroup = await resolveGroup();
+      if (accountGroup === null) return;
+      const body = { name: name.trim(), accountGroup, institution: held ? institution : null };
       if (hasFeed !== null) body.hasFeed = held && hasFeed;
       if (!isNew) body.isHidden = isHidden;
       const account = isNew
@@ -108,8 +133,8 @@ export default function AccountModal({
         "An account with transactions can't be deleted; an opening balance, if it has one, is removed with it.",
       )}
       saveLabel={isNew ? gettext('Create account') : gettext('Save')}
-      canSave={Boolean(ready && name.trim() && groupId)}
-      formError={loadError || errors._form}
+      canSave={Boolean(ready && name.trim() && (addingGroup ? newGroupName.trim() : groupId))}
+      formError={loadError || errors._form || newGroupErrors._form}
       busy={busy}
     >
       {!ready && !loadError ? (
@@ -149,18 +174,29 @@ export default function AccountModal({
             {accountType && (
               <Field
                 label={gettext('Group')}
-                error={errors.accountGroup}
-                hint={
-                  groupsOfType.length === 0 ? gettext('No groups of this type yet — add one on the Groups tab.') : null
-                }
+                error={errors.accountGroup || newGroupErrors.name || newGroupErrors.accountType}
               >
-                {groupsOfType.length > 0 && (
-                  <ChoiceButtons
-                    options={groupsOfType.map((g) => ({ key: g.id, label: g.name }))}
-                    value={groupId}
-                    onChange={setGroupId}
-                    disabled={fixed}
-                    testIdFor={() => 'group-btn'}
+                <ChoiceButtons
+                  options={[
+                    ...groupsOfType.map((g) => ({ key: g.id, label: g.name })),
+                    { key: NEW_GROUP, label: gettext('+ New group') },
+                  ]}
+                  value={groupId}
+                  onChange={setGroupId}
+                  disabled={fixed}
+                  testIdFor={(option) => (option.key === NEW_GROUP ? 'new-group-btn' : 'group-btn')}
+                />
+                {addingGroup && (
+                  <input
+                    type="text"
+                    className="input input-bordered mt-2 w-full"
+                    value={newGroupName}
+                    maxLength={200}
+                    placeholder={gettext('New group name')}
+                    aria-label={gettext('New group name')}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    autoFocus
+                    data-testid="new-group-name-input"
                   />
                 )}
               </Field>
