@@ -38,6 +38,8 @@ class SpendingQuerySerializer(DateRangeQuerySerializer):
         help_text="The statement's columns: `total`, or by year/quarter/month. One the range does not span more "
         "than one of falls back to `total`.",
     )
+    hide_groups = serializers.CharField(required=False, allow_blank=True)
+    hide_accounts = serializers.CharField(required=False, allow_blank=True)
 
 
 class SpendingColumnOptionSerializer(serializers.Serializer):
@@ -102,6 +104,24 @@ class SpendingGoalSectionSerializer(serializers.Serializer):
     goals = SpendingGoalSerializer(many=True, source="items")
 
 
+class SpendingFilterAccountSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
+class SpendingFilterGroupSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    type = serializers.ChoiceField(choices=["income", "expense"])
+    accounts = SpendingFilterAccountSerializer(many=True)
+
+
+class SpendingFiltersSerializer(serializers.Serializer):
+    hidden_group_ids = serializers.ListField(child=serializers.IntegerField())
+    hidden_account_ids = serializers.ListField(child=serializers.IntegerField())
+    groups = SpendingFilterGroupSerializer(many=True, help_text="Every income and expense group that can be hidden.")
+
+
 class SpendingReportSerializer(serializers.Serializer):
     """
     Income & Spending over a range: summary stats, the statement (income and expense
@@ -117,6 +137,7 @@ class SpendingReportSerializer(serializers.Serializer):
     columns = SpendingColumnsSerializer()
     periods = ReportPeriodSerializer(many=True)
     has_activity = serializers.BooleanField(help_text="Any income, spending or goal spending in the range.")
+    filters = SpendingFiltersSerializer()
     stats = SpendingStatsSerializer()
     income = SpendingSectionSerializer()
     expenses = SpendingSectionSerializer()

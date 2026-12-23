@@ -306,3 +306,10 @@ New entries: append at the end, same style (what changed, why, the non-obvious t
 - koala-mcp: duplicate-transfer matching. Three tools over the Inbox's existing endpoints: `list_transfer_matches` (`GET …/feed/transfers/`, with `account_id`), `match_transfers` (`POST …/feed/transfers/match/`, one request per pair) and `dismiss_transfer_matches` (`POST …/feed/transfers/dismiss/`). Koala still decides which leg is kept (`transfer_match.propose`). The tool sends the `archive_id` the user was shown as `expected_archive_id`, so a changed proposal is a 409, which the tool reports for that pair. A refused pair changes nothing; when every pair is refused the call is an error. `match_transfers` is the one tool marked `destructiveHint` (annotation `VOIDS`), because it voids the duplicate leg. Skill `koala-transfers` (also a Desktop prompt), and `koala-categorize` runs it first. The manifest has 24 tools.
 
 - CSV/Excel upload confirm (`POST …/bankfeed/api/feed/upload_confirm/`) checks every non-skipped row's `category_id` before writing anything, as `categorize`/`batch_edit` do: another book's id is a 404 (`Category account not found`), a budget bucket a 400 (`assert_category_allowed`). Before, both were dropped silently and the row was imported uncategorized. `_auto_categorize_transaction` keeps its book-scoped, bucket-excluding lookup as a backstop for direct service callers. `rules.feedback.record` is not called: a row created by the import has no open `RuleMatch` (rules run afterwards, on uncategorized rows only). `create_transactions(..., user=)` records the uploader on the `CSV_UPLOAD_STARTED`/`COMPLETED`/`FAILED` audit events (they had none). Tests: `test_upload_preview_confirm.py`.
+
+## Income & Spending: hide groups and accounts
+
+A Filter control hides income and expense groups and accounts from the statement, stats, charts and CSV.
+The API and export take `?hide_groups=&hide_accounts=`; the page remembers the choice per book in the
+`spending_hidden` cookie (per browser). Stored as exclusions, so new accounts show, and a hidden group
+also hides accounts added to it later. Goal spending is not filtered. See `apps/reports/filters.py`.

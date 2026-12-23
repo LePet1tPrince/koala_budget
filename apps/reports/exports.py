@@ -12,10 +12,10 @@ def _decimal_str(value):
     return f"{value:.2f}"
 
 
-def export_income_statement_csv(book, start_date, end_date):
+def export_income_statement_csv(book, start_date, end_date, hide_groups=(), hide_accounts=()):
     """Export income statement data as a CSV HttpResponse."""
     service = ReportService(book)
-    data = service.get_income_statement_data(start_date, end_date)
+    data = service.get_income_statement_data(start_date, end_date, hide_groups=hide_groups, hide_accounts=hide_accounts)
 
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="income_statement_{start_date}_{end_date}.csv"'
@@ -23,6 +23,8 @@ def export_income_statement_csv(book, start_date, end_date):
     writer = csv.writer(response)
     writer.writerow(["Income Statement"])
     writer.writerow([f"Period: {start_date} to {end_date}"])
+    if hide_groups or hide_accounts:
+        writer.writerow(["Filtered: some income or expense accounts are left out"])
     writer.writerow([])
 
     # Income section

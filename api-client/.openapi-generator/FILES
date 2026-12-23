@@ -357,6 +357,9 @@ models/SimpleLinesRecategorizeRequest.ts
 models/SpendingAccount.ts
 models/SpendingColumnOption.ts
 models/SpendingColumns.ts
+models/SpendingFilterAccount.ts
+models/SpendingFilterGroup.ts
+models/SpendingFilters.ts
 models/SpendingGoal.ts
 models/SpendingGoalSection.ts
 models/SpendingGroup.ts

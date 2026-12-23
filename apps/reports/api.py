@@ -24,6 +24,7 @@ from .consolidated import (
     period_bounds,
     spending_report,
 )
+from .filters import hidden_from_query
 from .serializers import (
     NetWorthQuerySerializer,
     NetWorthReportSerializer,
@@ -42,6 +43,16 @@ SPENDING_PARAMETERS = [
         OpenApiTypes.STR,
         enum=["total", "year", "quarter", "month"],
         description="The statement's columns (default total).",
+    ),
+    OpenApiParameter(
+        "hide_groups",
+        OpenApiTypes.STR,
+        description="Comma-separated income/expense group ids to leave out of the report and its totals.",
+    ),
+    OpenApiParameter(
+        "hide_accounts",
+        OpenApiTypes.STR,
+        description="Comma-separated income/expense account ids to leave out of the report and its totals.",
     ),
 ]
 
@@ -70,7 +81,9 @@ class SpendingReportView(BookAPIView):
         offered = column_periods(start_date, end_date)
         requested = query.validated_data.get("columns")
         chosen = requested if requested in offered else None
-        report = spending_report(self.book, start_date, end_date, period=chosen)
+        report = spending_report(
+            self.book, start_date, end_date, period=chosen, **hidden_from_query(query.validated_data)
+        )
         return Response(spending_payload(report, start_date, end_date, chosen, offered))
 
 
@@ -98,6 +111,7 @@ def spending_payload(report, start_date, end_date, chosen, offered):
                 for (first, last), label in zip(bounds, data["period_labels"], strict=True)
             ],
             "has_activity": report["has_activity"],
+            "filters": report["filters"],
             "stats": report["stats"],
             "income": {
                 "total": data["total_income"],

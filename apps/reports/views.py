@@ -27,6 +27,7 @@ from .exports import (
     export_income_statement_csv,
     export_transactions_csv,
 )
+from .filters import hidden_from_cookie, hidden_from_query
 from .timeframes import date_range_from_request, month_range_from_request
 
 
@@ -49,6 +50,12 @@ def _parse_month_range(request):
 def _drill_qs(start_date, end_date):
     """Query string that opens an account page on the report's own range."""
     return urlencode({"start_date": start_date.isoformat(), "end_date": end_date.isoformat()})
+
+
+def _export_qs(start_date, end_date, hidden):
+    """The CSV export's query string: the page's range and what it hides."""
+    ids = {key: ",".join(map(str, sorted(value))) for key, value in hidden.items() if value}
+    return "&".join(filter(None, [_drill_qs(start_date, end_date), urlencode(ids)]))
 
 
 def _attach_period_drill(report, start_date, end_date):
@@ -99,7 +106,8 @@ def spending(request, team_slug, book_slug):
             {"key": key, "label": COLUMN_LABELS[key], "qs": params.urlencode(), "active": key == chosen}
         )
 
-    report = spending_report(request.book, start_date, end_date, period=chosen)
+    hidden = hidden_from_cookie(request)
+    report = spending_report(request.book, start_date, end_date, period=chosen, **hidden)
     # The charts draw from what `GET …/reports/api/spending/` would return for this
     # range; the page embeds it rather than have them fetch the report a second time.
     report_json = spending_payload(report, start_date, end_date, chosen, offered)
@@ -116,7 +124,8 @@ def spending(request, team_slug, book_slug):
             "report_json": report_json,
             "by_period": by_period,
             "column_options": column_options,
-            "export_qs": _drill_qs(start_date, end_date),
+            "export_qs": _export_qs(start_date, end_date, hidden),
+            "num_hidden": len(hidden["hide_groups"]) + len(hidden["hide_accounts"]),
             "drill_qs": _drill_qs(start_date, end_date),
             "start_date": start_date,
             "end_date": end_date,
@@ -175,7 +184,7 @@ def _parse_date_range(request):
 def export_income_statement(request, team_slug, book_slug):
     """Export income statement as CSV."""
     start_date, end_date = _parse_date_range(request)
-    return export_income_statement_csv(request.book, start_date, end_date)
+    return export_income_statement_csv(request.book, start_date, end_date, **hidden_from_query(request.GET))
 
 
 @login_and_book_required
