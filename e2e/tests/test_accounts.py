@@ -8,7 +8,7 @@ The board is a React component, so these tests need the Vite dev server
 """
 
 import pytest
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 
 from e2e.factories import AccountFactory, AccountGroupFactory
 from e2e.pages.accounts import AccountsPage
@@ -293,6 +293,43 @@ def test_duplicate_name_is_shown_under_the_field(authenticated_page: Page, live_
     error = accounts.editor("account").locator("[data-testid='field-error']")
     error.wait_for()
     assert "Rent" in error.inner_text()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_new_group_created_inside_the_account_editor(authenticated_page: Page, live_server, team):
+    """ "+ New group" names a group in place; saving creates it and moves the account into it."""
+    group = AccountGroupFactory(team=team, name="Living")
+    account = AccountFactory(team=team, account_group=group, name="Groceries")
+    AccountFactory(team=team, account_group=group, name="Rent")
+
+    accounts = AccountsPage(authenticated_page, live_server.url)
+    accounts.goto_home(team.default_book)
+    accounts.select_tab("expense")
+    accounts.open_account_editor("Groceries")
+    editor = accounts.editor("account")
+    editor.locator("[data-testid='new-group-btn']").click()
+    group_name = editor.locator("[data-testid='new-group-name-input']")
+    expect(editor.locator("[data-testid='modal-save-btn']")).to_be_disabled()
+
+    # A taken group name is refused under the picker, and nothing is saved.
+    group_name.fill("Living")
+    accounts.save_editor("account")
+    expect(editor.locator("[data-testid='field-error']")).to_have_count(1)
+
+    # The group is created but the account's own name is refused: the group stays picked.
+    group_name.fill("Food")
+    editor.locator("[data-testid='account-name-input']").fill("Rent")
+    accounts.save_editor("account")
+    expect(editor.locator("[data-testid='group-btn'][aria-checked='true']")).to_have_text("Food")
+    expect(editor.locator("[data-testid='field-error']")).to_have_count(1)
+
+    editor.locator("[data-testid='account-name-input']").fill("Groceries")
+    accounts.save_editor("account")
+    authenticated_page.wait_for_selector("[data-testid='board-toast']")
+
+    account.refresh_from_db()
+    assert account.account_group.name == "Food"
+    assert account.account_group.account_type == "expense"
 
 
 @pytest.mark.django_db(transaction=True)

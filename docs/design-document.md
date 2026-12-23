@@ -108,7 +108,7 @@ Koala Budget uses **DaisyUI 5** semantic color tokens on top of Tailwind CSS 4. 
 1. User navigates to Budget for current month
 2. Each expense account row shows allocated vs. spent
 3. Click cell to enter budget amount inline
-4. Over-budget rows highlighted with `warning` color
+4. Each row's background is its progress bar: a light `success` fill, `error` once overspent. Income is the reverse: `error` until the expected amount is received, then `success`
 
 ### Goal Savings
 1. User creates a Goal with target amount and target date

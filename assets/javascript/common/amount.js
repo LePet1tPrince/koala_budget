@@ -188,6 +188,24 @@ export function formatMoney(value) {
   return `${sign}$${formatGrouped(Math.abs(amount))}`;
 }
 
+/**
+ * A short money label for a chart: whole dollars (`$1,235`), cents only under a
+ * dollar (`$0.40`), and with `compact` K/M/B (`$1.2K`, `$15K`). `plus` signs a
+ * gain (`+$1,235`); a loss always carries `−` (U+2212, the width of `+`).
+ */
+export function formatMoneyShort(value, { compact = false, plus = false } = {}) {
+  const amount = Number(value) || 0;
+  const magnitude = Math.abs(amount);
+  const sign = amount < 0 ? '−' : plus && amount > 0 ? '+' : '';
+  const cents = magnitude > 0 && magnitude < 1;
+  const text = magnitude.toLocaleString('en-CA', {
+    notation: compact ? 'compact' : 'standard',
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: cents ? 2 : compact && magnitude >= 1000 ? 1 : 0,
+  });
+  return `${sign}$${text}`;
+}
+
 /** `1,234.50` / `-3.00` -- an amount with thousands separators and no symbol. */
 export function formatGrouped(value) {
   return (Number(value) || 0).toLocaleString('en-CA', {

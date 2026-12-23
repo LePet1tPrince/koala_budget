@@ -6,18 +6,21 @@ Spending and Net Worth -- with small React date pickers (Vite dev server
 required for those, though the page structure is server-rendered).
 
 Covers: Reports opens on Income & Spending, the sidebar popout lists the three,
-Income & Spending with seeded data, export CSV button presence.
+Income & Spending with seeded data, export CSV button presence, the Net Worth
+account picker.
 """
 
+import re
 from datetime import date
 
 import pytest
 from playwright.sync_api import Page, expect
 
-from apps.accounts.models import ACCOUNT_TYPE_EXPENSE
+from apps.accounts.models import ACCOUNT_TYPE_EXPENSE, ACCOUNT_TYPE_LIABILITY
 from e2e.factories import (
     AccountFactory,
     AccountGroupFactory,
+    AssetAccountGroupFactory,
     IncomeAccountGroupFactory,
     JournalEntryFactory,
     JournalLineFactory,
@@ -121,3 +124,56 @@ def test_a_typed_date_that_does_not_exist_is_refused(requires_vite, authenticate
     reports.goto_spending(book)
 
     assert "DDMMYYYY" in reports.typed_date_error("start", "31022026")
+
+
+# ----------------------------------------------------------------------
+# Net Worth chart
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_net_worth_account_picker_narrows_the_page(requires_vite, authenticated_page: Page, live_server, team):
+    """Unticking an account in the picker narrows the stats, the balance sheet and the chart; a reload keeps it."""
+    cash = AssetAccountGroupFactory(team=team, name="Zed Cash")
+    cards = AccountGroupFactory(team=team, account_type=ACCOUNT_TYPE_LIABILITY, name="Zed Cards")
+    checking = AccountFactory(team=team, account_group=cash, name="Zed Checking")
+    savings = AccountFactory(team=team, account_group=cash, name="Zed Savings")
+    visa = AccountFactory(team=team, account_group=cards, name="Zed Visa")
+    for day, debit, credit, amount in [
+        (date(2026, 1, 5), checking, savings, "1200.00"),
+        (date(2026, 1, 6), savings, visa, "400.00"),
+        (date(2026, 2, 5), checking, visa, "250.00"),
+    ]:
+        entry = JournalEntryFactory(team=team, description="Zed move", status="posted", entry_date=day)
+        JournalLineFactory(team=team, journal_entry=entry, account=debit, dr_amount=amount)
+        JournalLineFactory(team=team, journal_entry=entry, account=credit, cr_amount=amount)
+
+    reports = ReportsPage(authenticated_page, live_server.url)
+    reports.goto_net_worth(team.default_book, "start_month=2026-01&end_month=2026-03")
+    assert reports.wait_for_chart_labels() == "figure"  # three months: every change fits as a figure
+    assert reports.account_picker_label() == "All accounts"
+    assert "Zed Visa" in reports.balance_sheet_text()
+
+    # Everything except the card.
+    reports.open_account_picker()
+    reports.pick(f"account-{visa.id}")
+    assert not reports.is_picked(f"account-{visa.id}")
+    assert reports.is_picked(f"account-{checking.id}")
+    reports.apply_account_picker()
+    assert f"hide={visa.id}" in authenticated_page.url
+    expect(authenticated_page.locator("[data-testid='net-worth-filtered']")).to_contain_text("2 of 3 accounts")
+    assert reports.account_picker_label() == "Zed Cash"  # what is left is exactly one group
+    assert "Zed Visa" not in reports.balance_sheet_text()
+    assert "650.00" in reports.net_worth_value()  # 1450 - 800 owned, the 650 owed left out
+    expect(authenticated_page.locator("[data-testid='net-worth-composition-chart']")).to_have_attribute(
+        "aria-label", "Month-end balances, stacked above and below zero: Zed Cash"
+    )
+    expect(authenticated_page.locator("[data-testid='export-csv-btn']")).to_have_attribute(
+        "href", re.compile(rf"hide={visa.id}")
+    )
+
+    authenticated_page.reload()
+    reports.wait_for_chart_labels()
+    assert reports.account_picker_label() == "Zed Cash"  # what is left is exactly one group
+    reports.open_account_picker()
+    assert not reports.is_picked(f"account-{visa.id}")

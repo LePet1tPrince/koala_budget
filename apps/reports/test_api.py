@@ -102,7 +102,34 @@ class NetWorthApiTest(ReportsApiTestCase):
         self.assertEqual(data["trend"][2]["net_worth"], "-42.00")
         self.assertEqual(len(data["composition"]["dates"]), 6)
         self.assertEqual(data["stats"]["num_months"], 6)
+        # The chart filter's per-account series: ids, the group, signed month-ends and the opening.
+        account = next(a for a in data["composition"]["accounts"] if a["id"] == self.a.chequing.id)
+        self.assertEqual(
+            (account["group_id"], account["type"], account["opening"]),
+            (self.a.chequing.account_group_id, "asset", "0.00"),
+        )
+        self.assertEqual(account["values"][2], "-42.00")
         self.assertNotIn(MARK_B, response.content.decode())
+
+    def test_hide_and_accounts_narrow_the_report(self):
+        everything = self.get(start_month="2026-01", end_month="2026-06").json()
+        choice_ids = [c["id"] for c in everything["account_choices"]]
+        self.assertIn(self.a.chequing.id, choice_ids)
+        self.assertEqual(everything["selected_account_ids"], choice_ids)
+
+        data = self.get(start_month="2026-01", end_month="2026-06", hide=str(self.a.chequing.id)).json()
+        self.assertNotIn(self.a.chequing.id, data["selected_account_ids"])
+        self.assertEqual([c["id"] for c in data["account_choices"]], choice_ids)  # still offered
+        self.assertNotIn(self.a.chequing.id, [a["id"] for a in (data["composition"] or {"accounts": []})["accounts"]])
+
+        data = self.get(start_month="2026-01", end_month="2026-06", accounts=str(self.a.chequing.id)).json()
+        self.assertEqual(data["selected_account_ids"], [self.a.chequing.id])
+        self.assertEqual(data["stats"]["net_worth"], "-42.00")
+
+    def test_selection_validation(self):
+        both = self.get(start_month="2026-01", end_month="2026-06", accounts="1", hide="2")
+        self.assertEqual(both.status_code, 400)
+        self.assertIn("hide", self.get(hide="house").json())
 
     def test_never_runs_past_today(self):
         this_month = date.today().replace(day=1)

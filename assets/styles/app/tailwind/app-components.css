@@ -620,8 +620,8 @@
 }
 
 /* Budget table density. Rows hold a 20px amount field (`.budget-amount`
-   below), so the cells only need a hairline of vertical padding: a row is
-   ~25px instead of the ~40px `table-sm` gave with an `input-sm`.
+   below). Category rows are ~40px tall, so the progress fill behind each one
+   reads as a bar; headings, group rows and totals stay tight.
 
    These rules are unlayered, so they win over daisyUI's `table-sm` padding --
    and over any padding utility on a cell, which is why the category column's
@@ -648,6 +648,10 @@
 
 .budget-table thead th {
   padding-block: 0.375rem;
+}
+
+.budget-table tr.budget-row > td {
+  padding-block: 0.625rem;
 }
 
 .budget-table td.budget-name {
@@ -750,35 +754,39 @@
   background-color: color-mix(in oklab, var(--color-base-content) 7%, transparent);
 }
 
-/* Budget row progress bar: spent against what there was to spend (income:
-   received against expected). The track is a light step of the fill's own hue.
-   Width animates, so an autosave that moves a bar is visible as it happens. */
-.budget-meter {
-  --meter: var(--color-success);
-  @apply flex items-center gap-2 min-w-24;
-}
-
-.budget-meter.is-over {
-  --meter: var(--color-error);
-}
-
-.budget-meter.is-income {
-  --meter: var(--color-info);
-}
-
-.budget-meter-track {
-  @apply block flex-1 h-2 rounded-full overflow-hidden;
-  background: color-mix(in oklab, var(--meter) 18%, var(--color-base-100));
+/* Budget row progress: a light fill behind the whole row, spent against what
+   there was to spend (income: received against expected). Green while it is
+   good, red once overspent -- or, for income, until the expected amount is in.
+   The row is the containing block and a stacking context of its own, so the
+   fill sits above the row's surface and under everything in its cells.
+   Width animates, so an autosave that moves a fill is visible as it happens. */
+.budget-table tr.budget-row {
+  position: relative;
+  z-index: 0;
 }
 
 .budget-meter-fill {
-  @apply block h-full rounded-full;
-  background: var(--meter);
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--color-success) 13%, transparent);
   transition: width 400ms ease-out, background-color 200ms ease-out;
 }
 
-.budget-meter-label {
-  @apply text-xs text-base-content/70 tabular-nums w-10 text-right;
+.budget-meter.is-bad .budget-meter-fill {
+  background: color-mix(in oklab, var(--color-error) 13%, transparent);
+}
+
+/* The coloured figures sit on a tint of their own hue, which costs them AA
+   contrast; a little of the base ink restores it in both themes. */
+.budget-table tr.budget-row .text-success {
+  color: color-mix(in oklab, var(--color-success) 85%, var(--color-base-content));
+}
+
+.budget-table tr.budget-row .text-error {
+  color: color-mix(in oklab, var(--color-error) 85%, var(--color-base-content));
 }
 
 /* Changing month replaces the budget content in place rather than reloading the
