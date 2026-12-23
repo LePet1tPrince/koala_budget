@@ -82,20 +82,25 @@ def autofill_actions(section_key):
 
 
 def meter(account_type, budgeted, actual, available):
-    """The progress bar beside a budget row.
+    """The progress fill behind a budget row.
 
     Expense: spent against what there was to spend this month -- the budget plus
     whatever rolled in (the previous Available, which is `available − budgeted +
     actual`), so a full bar and a zero Available are the same thing. Red once
-    Available is negative. Income: received against expected.
+    Available is negative. Income: received against expected, and the colours
+    turn round: red until what was expected has arrived, green from then on.
+    `bad` is that red, for the template; the page script derives the same from
+    the row's figures (`budget-api.js::cellsFromFigures`).
     """
     if account_type == ACCOUNT_TYPE_INCOME:
         whole = budgeted
         over = False
+        bad = actual < budgeted
     else:
         rolled_in = available - budgeted + actual
         whole = budgeted + max(rolled_in, Decimal("0"))
         over = available < 0
+        bad = over
     pct = float(actual / whole * 100) if whole > 0 else None
     # No budget to measure against: a full bar if anything was spent, else empty.
     width = (100 if actual > 0 else 0) if pct is None else max(min(round(pct), 100), 0)
@@ -103,6 +108,7 @@ def meter(account_type, budgeted, actual, available):
         "pct": pct,
         "width": width,
         "over": over,
+        "bad": bad,
         "income": account_type == ACCOUNT_TYPE_INCOME,
         "label": f"{round(pct)}%" if pct is not None else "—",
     }
