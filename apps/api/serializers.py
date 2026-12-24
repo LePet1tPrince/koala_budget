@@ -56,6 +56,10 @@ class NavFeedAccountSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
     is_bank_account = serializers.BooleanField(help_text="An asset (bank) account; false = a card or other liability.")
+    balance = serializers.DecimalField(
+        max_digits=15, decimal_places=2, help_text="Categorized balance; negative when money is owed."
+    )
+    uncategorized_count = serializers.IntegerField(help_text="Transactions waiting for review in this account.")
 
 
 class NavFeedInstitutionSerializer(serializers.Serializer):

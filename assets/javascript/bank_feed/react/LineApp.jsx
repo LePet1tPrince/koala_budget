@@ -5,7 +5,6 @@ import { Toast } from '../../common/Toast';
 import Combobox from '../../common/Combobox';
 import Modal from '../../common/Modal';
 
-import AccountGrid from './AccountGrid';
 import LineTable from './LineTable';
 import DisconnectBankButton from './DisconnectBankButton';
 import PlaidItemAlerts from './PlaidItemAlerts';
@@ -27,6 +26,7 @@ import { BankFeedRowFromJSON } from 'api-client';
 import { rulesApiForBook } from '../../rules/api';
 import RuleBuilderDialog, { draftFromRow } from '../../rules/RuleBuilderDialog';
 import { formatMoney } from '../../common/amount';
+import { refreshInboxNav } from '../../nav/inbox-nav';
 import CategorizeOverlay from './CategorizeOverlay';
 
 /** How long the feed waits after its last write settles before re-reading it. */
@@ -146,9 +146,6 @@ const LineApp = ({
   const [choosingUploadAccount, setChoosingUploadAccount] = useState(false);
   const [uploadChoice, setUploadChoice] = useState(null);
 
-  // Account cards start open on the whole Inbox and collapsed on a filtered view
-  const [isAccountPickerOpen, setIsAccountPickerOpen] = useState(() => query.accounts.length === 0);
-
   // Selection across pages: id -> the row as last seen (a full row from a page,
   // or a summary from "select all matching" -- the batch bar reads either).
   const [selection, setSelection] = useState(() => new Map());
@@ -171,8 +168,7 @@ const LineApp = ({
   const [highlightId, setHighlightId] = useState(null);
 
   // Possible duplicate transfers across the whole book (a pair has a leg in two
-  // accounts, and the account cards count both), each with the server's
-  // proposal for which leg Match keeps.
+  // accounts), each with the server's proposal for which leg Match keeps.
   const [matches, setMatches] = useState([]);
 
   // Rows with a write still on its way to the server, which the table marks as
@@ -292,18 +288,6 @@ const LineApp = ({
     return map;
   }, [matches]);
 
-  // Account id -> number of possible transfers with a leg there, for the cards
-  const matchCountByAccount = useMemo(() => {
-    const result = new Map();
-    matches.forEach((pair) => {
-      [pair.outflow, pair.inflow].forEach((leg) => {
-        const id = leg.account?.id;
-        if (id != null) result.set(id, (result.get(id) || 0) + 1);
-      });
-    });
-    return result;
-  }, [matches]);
-
   // Legs of possible transfers in the accounts being looked at: the quick filter's badge
   const transferCount = useMemo(() => {
     const scope = query.accounts.length ? new Set(query.accounts) : null;
@@ -316,12 +300,13 @@ const LineApp = ({
   // --- balances, Plaid, suggestions ------------------------------------
 
   const loadAccounts = useCallback(async () => {
+    refreshInboxNav(book);
     try {
       setAccounts(await batchApi.fetchFeedAccounts());
     } catch (err) {
       console.error('Failed to refresh account balances:', err);
     }
-  }, [batchApi]);
+  }, [batchApi, book]);
 
   // Load Plaid sync status (which item feeds each account, and when it last synced)
   const loadPlaidStatus = useCallback(async () => {
@@ -674,7 +659,6 @@ const LineApp = ({
           page: 0,
         };
         const again = await locate(opened);
-        setIsAccountPickerOpen(false);
         setQuery({ ...opened, page: again.page != null ? again.page - 1 : 0 });
         if (again.page != null) setHighlightId(String(again.id));
       } catch (err) {
@@ -772,15 +756,6 @@ const LineApp = ({
     }
   };
 
-  // --- account cards ---------------------------------------------------
-
-  /** A card filters the Inbox to its account; clicking it again shows every account. */
-  const handleAccountSelect = (account) => {
-    const only = query.accounts.length === 1 && query.accounts[0] === account.id;
-    updateQuery({ accounts: only ? [] : [account.id] });
-    if (!only) setIsAccountPickerOpen(false);
-  };
-
   // --- Plaid -----------------------------------------------------------
 
   /**
@@ -818,6 +793,7 @@ const LineApp = ({
       }
       const [fresh] = await Promise.all([batchApi.fetchFeedAccounts(), loadPlaidStatus(), loadMatches()]);
       setAccounts(fresh);
+      refreshInboxNav(book);
       const added = waiting(fresh) - before;
       if (added > 0) {
         showSnackbar(
@@ -1355,91 +1331,29 @@ const LineApp = ({
         }}
       />
 
-      {/* Account cards: a filter on the table below, not a gate in front of it */}
-      <section className="app-card">
-        {/* Wraps on a phone: the buttons drop below the heading instead of sitting on it. */}
-        <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-          <button
-            type="button"
-            className="flex items-center gap-2 min-w-0"
-            onClick={() => setIsAccountPickerOpen((open) => !open)}
-            aria-expanded={isAccountPickerOpen}
-            data-testid="account-picker-toggle"
-          >
-            <Icon
-              name={isAccountPickerOpen ? 'chevron-down' : 'chevron-right'}
-              className="inline-block w-3.5 h-3.5 shrink-0 text-base-content/70"
-            />
-            <h2 className="text-xl mb-1">{gettext('Accounts')}</h2>
-            {!isAccountPickerOpen && selectedAccount && (
-              <span className="text-sm font-normal text-base-content/70 truncate">— {selectedAccount.name}</span>
-            )}
-          </button>
-          <div className="flex gap-2 items-center">
-            {canEditRules && (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm gap-1"
-                title={
-                  selectedRows.length === 1
-                    ? gettext('New rule, starting from the selected transaction')
-                    : gettext('New rule')
-                }
-                onClick={() => setRuleDialog({ draft: selectedRows.length === 1 ? draftFromRow(selectedRows[0]) : {} })}
-                data-testid="new-rule-btn"
-              >
-                <Icon name="wand-magic-sparkles" className="h-4 w-4" />
-                {gettext('New rule')}
-              </button>
-            )}
-            <a
-              href={`${book.base}bankfeed/categorize/${categorizeSearch}`}
-              onClick={(e) => {
-                // A plain click opens it over the Inbox; a modified one (new tab) follows the link.
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                openCategorize();
-              }}
-              className="btn btn-primary btn-sm gap-1"
-              title={gettext('Categorize Mode (C)')}
-              data-testid="categorize-mode-btn"
-            >
-              ⚡ {gettext('Categorize Mode')}
-              <kbd className="kbd kbd-xs hidden md:inline-flex text-base-content">C</kbd>
-            </a>
-          </div>
+      {accounts.length === 0 && (
+        <div className="alert alert-warning">
+          <Icon name="exclamation-triangle" className="inline-block shrink-0 w-4 h-4" />
+          <span>{gettext('No accounts with bank feeds found. Please link a bank account to get started.')}</span>
+          <PlaidLinkButton
+            book={book}
+            allAccounts={allAccounts}
+            onSuccess={handlePlaidSuccess}
+            plaidClient={plaidClient}
+          />
         </div>
-        {isAccountPickerOpen &&
-          (accounts.length === 0 ? (
-            <div className="alert alert-warning">
-              <Icon name="exclamation-triangle" className="inline-block shrink-0 w-4 h-4" />
-              <span>{gettext('No accounts with bank feeds found. Please link a bank account to get started.')}</span>
-              <PlaidLinkButton
-                book={book}
-                allAccounts={allAccounts}
-                onSuccess={handlePlaidSuccess}
-                plaidClient={plaidClient}
-              />
-            </div>
-          ) : (
-            <AccountGrid
-              accounts={accounts}
-              selectedAccount={selectedAccount}
-              handleAccountSelect={handleAccountSelect}
-              matchCountByAccount={matchCountByAccount}
-            />
-          ))}
-      </section>
+      )}
 
       {accounts.length > 0 && (
         <section className="app-card">
-          <div className="flex justify-between items-center mb-2">
-            <h2 className="text-xl mb-1" data-testid="feed-heading">
+          {/* Wraps on a phone: the buttons drop below the heading instead of sitting on it. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
+            <h2 className="text-xl" data-testid="feed-heading">
               {heading}
             </h2>
             {pendingIds.size > 0 && (
               <span
-                className="ml-auto mr-3 inline-flex items-center gap-1.5 text-xs text-base-content/70"
+                className="inline-flex items-center gap-1.5 text-xs text-base-content/70"
                 role="status"
                 data-testid="feed-saving"
               >
@@ -1463,6 +1377,41 @@ const LineApp = ({
             {!selectedAccount && refreshing && (
               <span className="text-xs text-base-content/70">{gettext('Syncing…')}</span>
             )}
+            <div className="ml-auto flex items-center gap-2">
+              {canEditRules && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm gap-1"
+                  title={
+                    selectedRows.length === 1
+                      ? gettext('New rule, starting from the selected transaction')
+                      : gettext('New rule')
+                  }
+                  onClick={() =>
+                    setRuleDialog({ draft: selectedRows.length === 1 ? draftFromRow(selectedRows[0]) : {} })
+                  }
+                  data-testid="new-rule-btn"
+                >
+                  <Icon name="wand-magic-sparkles" className="h-4 w-4" />
+                  {gettext('New rule')}
+                </button>
+              )}
+              <a
+                href={`${book.base}bankfeed/categorize/${categorizeSearch}`}
+                onClick={(e) => {
+                  // A plain click opens it over the Inbox; a modified one (new tab) follows the link.
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  openCategorize();
+                }}
+                className="btn btn-primary btn-sm gap-1"
+                title={gettext('Categorize Mode (C)')}
+                data-testid="categorize-mode-btn"
+              >
+                ⚡ {gettext('Categorize Mode')}
+                <kbd className="kbd kbd-xs hidden md:inline-flex text-base-content">C</kbd>
+              </a>
+            </div>
           </div>
           {selectedAccount && (
             <div className="flex flex-wrap gap-x-6 gap-y-1 mb-4 text-sm">

@@ -193,3 +193,4 @@ Koala Budget uses **DaisyUI 5** semantic color tokens on top of Tailwind CSS 4. 
 | 2026-11-26 | Picks are shown at once and saved behind them; every pick has Undo | Waiting on the server per card made the queue feel slow; undo makes speed safe |
 | 2026-11-26 | Fun from feel and meaning (the card flying into its category, the budget it lands in, a session summary), not counters | The streak counter and confetti every 10 were cut as noise in the UX audit; confetti stays on the end screen only |
 | 2026-11-26 | Categorize Mode opens over the Inbox with its own URL pushed | No page load to get in; reload and the browser's Back still behave like a page |
+| 2026-12-23 | The Inbox has no account cards; the nav's Inbox submenu shows each account's review count and balance, and the table's account filter picks accounts | The cards repeated two existing pickers and pushed the transactions down the page |

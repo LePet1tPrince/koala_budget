@@ -372,7 +372,7 @@ def test_inbox_hands_its_account_filter_to_categorize_mode(
     """Categorize Mode opened from an Inbox filtered to one account starts on that account, and Back returns there."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(two_feed_accounts["other"].id)
+    feed.select_account(two_feed_accounts["other"].id)
     authenticated_page.locator("[data-testid='categorize-mode-btn']").click()
 
     categorize = CategorizePage(authenticated_page, live_server.url)

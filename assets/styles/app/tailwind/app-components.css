@@ -130,6 +130,17 @@
   @apply fixed z-10 flex w-60 flex-col gap-0.5 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 shadow-lg;
 }
 
+/* The Inbox popout: each account's balance sits beside its name. */
+.side-flyout-wide {
+  @apply w-72;
+}
+
+/* Transactions to review, on the corner of an account's icon in the Inbox submenu. */
+.side-count {
+  @apply absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-error px-1
+         text-[0.625rem] font-semibold leading-none text-error-content;
+}
+
 .side-flyout .side-link-sub,
 .side-flyout .side-sublabel {
   @apply pl-3;

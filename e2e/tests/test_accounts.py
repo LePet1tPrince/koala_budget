@@ -12,6 +12,7 @@ from playwright.sync_api import Page, expect
 
 from e2e.factories import AccountFactory, AccountGroupFactory
 from e2e.pages.accounts import AccountsPage
+from e2e.pages.bank_feed import BankFeedPage
 
 
 @pytest.mark.django_db(transaction=True)
@@ -232,10 +233,10 @@ def test_hidden_account_leaves_the_inbox(authenticated_page: Page, live_server, 
     assert flags == {"Zed Chequing": False, "Zed Savings": True}
 
     page.goto(f"{live_server.url}{team.default_book.base_url}bankfeed/")
-    page.wait_for_selector("[data-testid^='account-card']")
-    cards = " ".join(page.locator("[data-testid^='account-card']").all_inner_texts())
-    assert "Zed Chequing" in cards
-    assert "Zed Savings" not in cards
+    page.wait_for_selector("[data-testid='account-filter-btn']")
+    names = BankFeedPage(page, live_server.url).filter_account_names()
+    assert "Zed Chequing" in names
+    assert "Zed Savings" not in names
 
 
 @pytest.mark.django_db(transaction=True)

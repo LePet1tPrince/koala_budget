@@ -1,8 +1,10 @@
 from datetime import date
+from decimal import Decimal
 
 from django.test import TestCase
 from django.urls import reverse
 
+from apps.bank_feed.models import BankTransaction
 from apps.bank_feed.services import nav as feed_nav
 from apps.books.tests.factories import build_book_data, second_book
 from apps.budget.unassigned import current_unassigned
@@ -11,6 +13,7 @@ from apps.teams.models import Team
 from apps.teams.roles import ROLE_ADMIN, ROLE_MEMBER
 from apps.users.models import CustomUser
 from apps.utils.months import format_month
+from apps.web.templatetags.currency_tags import currency
 
 
 class NavStateTest(TestCase):
@@ -40,7 +43,15 @@ class NavStateTest(TestCase):
         self.assertEqual([i["name"] for i in institutions], ["Bank of QQNAVQQ", None])
         self.assertEqual(
             institutions[0]["accounts"],
-            [{"id": self.data.chequing.id, "name": "Chequing QQNAVQQ", "is_bank_account": True}],
+            [
+                {
+                    "id": self.data.chequing.id,
+                    "name": "Chequing QQNAVQQ",
+                    "is_bank_account": True,
+                    "balance": f"{self.data.chequing.balance:.2f}",
+                    "uncategorized_count": feed_nav.uncategorized_counts(self.book)[self.data.chequing.id],
+                }
+            ],
         )
         self.assertEqual([a["id"] for a in institutions[1]["accounts"]], [self.data.savings.id])
 
@@ -70,6 +81,29 @@ class NavStateTest(TestCase):
             [[a.id for a in i["accounts"]] for i in page.context["nav_feed_institutions"]],
         )
         self.assertEqual(body["unassigned"]["amount"], page.context["unassigned_pill"]["raw"])
+
+    def test_the_sidebar_shows_each_accounts_balance_and_review_count(self):
+        BankTransaction.objects.create(
+            book=self.book,
+            account=self.data.savings,
+            amount=Decimal("5.00"),
+            posted_date=date.today(),
+            description="To review",
+            is_void=True,
+        )
+        self.client.force_login(self.member)
+        page = self.client.get(reverse("web_book:home", args=self.book.url_args))
+        accounts = {a.id: a for i in page.context["nav_feed_institutions"] for a in i["accounts"]}
+        for account in (self.data.chequing, self.data.savings):
+            shown = accounts[account.id]
+            self.assertEqual(shown.balance, account.balance)
+            waiting = BankTransaction.objects.filter(
+                book=self.book, account=account, journal_entry__isnull=True, is_void=False
+            ).count()
+            self.assertEqual(shown.uncategorized_count, waiting)
+            self.assertContains(
+                page, f'data-testid="nav-inbox-account-balance-{account.id}">{currency(account.balance)}<'
+            )
 
     def test_rail_and_expected_income_when_on(self):
         OnboardingState.objects.filter(book=self.book).update(phase=OnboardingState.PHASE_TASKS)

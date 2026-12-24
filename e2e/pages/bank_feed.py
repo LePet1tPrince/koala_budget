@@ -36,11 +36,25 @@ class BankFeedPage(BasePage):
     # Queries
     # ------------------------------------------------------------------
 
-    def get_account_card_count(self) -> int:
-        return self.page.locator("[data-testid^='account-card-']").count()
+    def filter_account_names(self) -> list[str]:
+        """The accounts the table's account filter offers."""
+        self.page.locator("[data-testid='account-filter-btn']").click()
+        options = self.page.locator("[data-testid^='account-filter-']:not([data-testid$='-btn'])")
+        options.first.wait_for(timeout=5_000)
+        names = [name.strip() for name in options.all_inner_texts()]
+        self.page.keyboard.press("Escape")
+        return names[1:]  # "All accounts" comes first
 
-    def has_account_card(self, account_id: int) -> bool:
-        return self.page.locator(f"[data-testid='account-card-{account_id}']").is_visible()
+    def nav_account_count(self, account_id: int):
+        """The sidebar's review badge on one Inbox account (hidden at zero)."""
+        return self.page.locator(f"[data-nav-flyout] [data-testid='nav-inbox-account-count-{account_id}']")
+
+    def nav_account_balance(self, account_id: int):
+        return self.page.locator(f"[data-nav-flyout] [data-testid='nav-inbox-account-balance-{account_id}']")
+
+    def open_inbox_nav(self):
+        """Open the sidebar's Inbox popout."""
+        self.page.locator("[data-nav-flyout] [data-testid='nav-inbox-toggle']").hover()
 
     def is_filter_visible(self) -> bool:
         return self.page.locator("[data-testid='quick-filters-btn']").is_visible()
@@ -49,11 +63,11 @@ class BankFeedPage(BasePage):
     # Actions
     # ------------------------------------------------------------------
 
-    def click_account_card(self, account_id: int):
-        """Filter the Inbox to one account by its card (clicking it again shows every account)."""
-        self.page.locator(f"[data-testid='account-card-{account_id}']").click()
-        self.page.wait_for_selector("[data-testid='quick-filters-btn']", timeout=10_000)
-        self.wait_for_rows()
+    def select_account(self, account_id: int):
+        """Filter the Inbox to one account, whatever it was filtered to."""
+        self.page.locator("[data-testid='account-filter-btn']").click()
+        self.page.locator("[data-testid='account-filter-all']").click()
+        self.toggle_account_filter(account_id)
 
     def toggle_account_filter(self, account_id: int):
         """Tick or untick one account in the table's account filter."""
@@ -203,16 +217,6 @@ class BankFeedPage(BasePage):
 
     def goto_counterpart_button(self):
         return self.match_panel().get_by_role("button", name="Go to other side")
-
-    def account_card_match_count(self, account_id: int) -> str:
-        """The card's possible-transfer badge text ('' when it has none)."""
-        badge = self.page.locator(f"[data-testid='account-card-{account_id}'] [data-testid='card-match-count']")
-        return badge.inner_text().strip() if badge.count() else ""
-
-    def open_account_picker(self):
-        """Re-open the collapsed account picker (it collapses once an account is chosen)."""
-        if not self.page.locator("[data-testid^='account-card-']").count():
-            self.page.locator("[data-testid='account-picker-toggle']").click()
 
     # ------------------------------------------------------------------
     # Split transactions

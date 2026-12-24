@@ -18,13 +18,14 @@ from playwright.sync_api import Page, expect
 from apps.accounts.models import ACCOUNT_TYPE_ASSET, ACCOUNT_TYPE_EXPENSE, ACCOUNT_TYPE_LIABILITY, Account
 from apps.bank_feed.models import BankTransaction
 from apps.reconciliation.services.adjustment import offset_account
+from apps.web.templatetags.currency_tags import currency
 from e2e.factories import AccountFactory, AccountGroupFactory, AssetAccountFactory, feed_transaction
 from e2e.pages.bank_feed import BankFeedPage
 
 
 @pytest.mark.django_db(transaction=True)
 def test_bank_feed_shows_accounts_with_feed(requires_vite, authenticated_page: Page, live_server, team):
-    """Accounts with has_feed=True appear as cards on the bank feed home page."""
+    """Accounts with has_feed=True are the ones the Inbox's account filter offers."""
     group = AccountGroupFactory(team=team)
     feed_account = AssetAccountFactory(team=team, account_group=group, has_feed=True)
     # An account without a feed should not appear
@@ -33,19 +34,18 @@ def test_bank_feed_shows_accounts_with_feed(requires_vite, authenticated_page: P
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
 
-    assert feed.has_account_card(feed_account.id)
-    assert feed.get_account_card_count() == 1
+    assert feed.filter_account_names() == [feed_account.name]
 
 
 @pytest.mark.django_db(transaction=True)
 def test_selecting_account_shows_filter_toggles(requires_vite, authenticated_page: Page, live_server, team):
-    """Clicking an account card loads the bank feed table with filter toggles."""
+    """Filtering to an account shows the bank feed table with filter toggles."""
     group = AccountGroupFactory(team=team)
     feed_account = AssetAccountFactory(team=team, account_group=group, has_feed=True)
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(feed_account.id)
+    feed.select_account(feed_account.id)
 
     assert feed.is_filter_visible()
 
@@ -58,7 +58,7 @@ def test_add_transaction_modal_opens(requires_vite, authenticated_page: Page, li
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(feed_account.id)
+    feed.select_account(feed_account.id)
     feed.click_add_transaction()
 
     assert authenticated_page.locator("[data-testid='edit-transaction-modal']").is_visible()
@@ -103,7 +103,7 @@ def test_default_view_shows_every_row_that_is_not_void(requires_vite, authentica
     """No filter selected: categorized and uncategorized, reconciled and not — but never void."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     assert feed.has_row_matching("ROW-UNCATEGORIZED")
@@ -116,7 +116,7 @@ def test_default_view_shows_every_row_that_is_not_void(requires_vite, authentica
 def test_to_review_filter_hides_reconciled(requires_vite, authenticated_page, live_server, feed_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     feed.click_filter("to-review")
@@ -131,7 +131,7 @@ def test_to_review_filter_hides_reconciled(requires_vite, authenticated_page, li
 def test_reconciled_filter_shows_only_reconciled(requires_vite, authenticated_page, live_server, feed_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     feed.click_filter("reconciled")
@@ -146,7 +146,7 @@ def test_to_review_and_reconciled_are_mutually_exclusive(requires_vite, authenti
     """Selecting one clears the other — they are opposite states, not a narrowing."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     feed.click_filter("to-review")
@@ -162,7 +162,7 @@ def test_uncategorized_filter_is_independent(requires_vite, authenticated_page, 
     """Uncategorized narrows whatever else is selected rather than replacing it."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     feed.click_filter("uncategorized")
@@ -181,7 +181,7 @@ def test_voided_is_a_separate_view(requires_vite, authenticated_page, live_serve
     """Voided shows only void rows and disables the quick filters entirely."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     feed.click_filter("voided")
@@ -214,7 +214,7 @@ def test_voided_is_a_separate_view(requires_vite, authenticated_page, live_serve
 def test_no_batch_bar_until_a_row_is_selected(requires_vite, authenticated_page, live_server, feed_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
 
     assert feed.batch_buttons() == []
@@ -226,7 +226,7 @@ def test_batch_bar_does_not_offer_reconcile(requires_vite, authenticated_page, l
     the batch bar offers no Reconcile button for categorized or uncategorized rows."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.select_row(feed_fixture["rows"]["uncategorized"].id)
     assert feed.batch_buttons() == ["Bulk Edit", "Void", "Duplicate", "Export"]
@@ -248,7 +248,7 @@ def test_reconciled_selection_offers_only_edit_and_export(requires_vite, authent
     """
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.select_row(feed_fixture["rows"]["reconciled"].id)
 
@@ -260,7 +260,7 @@ def test_mixed_selection_withholds_duplicate(requires_vite, authenticated_page, 
     """One reconciled row in the selection is enough to withhold Duplicate."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.select_row(feed_fixture["rows"]["reconciled"].id)
     feed.select_row(feed_fixture["rows"]["unreconciled"].id)
@@ -273,7 +273,7 @@ def test_voided_view_offers_restore_and_delete_only(requires_vite, authenticated
     """The voided view is a different set of verbs: nothing to edit, unreconcile or duplicate."""
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.click_filter("voided")
     feed.select_row(feed_fixture["rows"]["voided"].id)
@@ -285,7 +285,7 @@ def test_voided_view_offers_restore_and_delete_only(requires_vite, authenticated
 def test_clearing_the_selection_dismisses_the_bar(requires_vite, authenticated_page, live_server, feed_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.select_row(feed_fixture["rows"]["unreconciled"].id)
     assert feed.batch_buttons() != []
@@ -299,7 +299,7 @@ def test_clearing_the_selection_dismisses_the_bar(requires_vite, authenticated_p
 def test_bulk_edit_opens_from_the_bar(requires_vite, authenticated_page, live_server, feed_fixture):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.select_row(feed_fixture["rows"]["unreconciled"].id)
     feed.batch_button("Bulk Edit").click()
@@ -338,14 +338,13 @@ def transfer_pair(team):
 def _open_feed(page, live_server, account):
     feed = BankFeedPage(page, live_server.url)
     feed.goto(account.book)
-    feed.click_account_card(account.id)
+    feed.select_account(account.id)
     feed.wait_for_table()
     return feed
 
 
 def _switch_account(feed, account):
-    feed.open_account_picker()
-    feed.click_account_card(account.id)
+    feed.select_account(account.id)
     feed.wait_for_table()
 
 
@@ -353,12 +352,7 @@ def _switch_account(feed, account):
 def test_possible_transfer_chip_shows_in_both_feeds(requires_vite, authenticated_page, live_server, transfer_pair):
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(transfer_pair["chequing"].book)
-    # Each account's card counts the pairs with a leg there.
-    authenticated_page.locator("[data-testid='card-match-count']").first.wait_for(timeout=10_000)
-    assert feed.account_card_match_count(transfer_pair["chequing"].id) == "1"
-    assert feed.account_card_match_count(transfer_pair["savings"].id) == "1"
-
-    feed.click_account_card(transfer_pair["chequing"].id)
+    feed.select_account(transfer_pair["chequing"].id)
     feed.wait_for_table()
     feed.match_chip(transfer_pair["out_leg"].id).wait_for(timeout=10_000)
 
@@ -522,7 +516,7 @@ def test_csv_category_picker_is_keyboard_driven(requires_vite, authenticated_pag
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(feed_account.id)
+    feed.select_account(feed_account.id)
     feed.open_csv_upload(str(csv_file))
     page = authenticated_page
     page.get_by_role("button", name="Next", exact=True).click()
@@ -562,7 +556,7 @@ def test_csv_sign_convention_defaults_by_account_type(
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(feed_account.id)
+    feed.select_account(feed_account.id)
     feed.open_csv_upload(str(csv_file))
 
     checkbox = authenticated_page.locator("[data-testid='invert-amounts']")
@@ -619,15 +613,14 @@ def test_inbox_opens_on_every_account_with_an_account_column(
     assert feed.row_account(chq.id) == "Zed Chequing"
     assert feed.row_account(sav.id) == "Zed Savings"
 
-    # A card narrows the table to its account; the column has nothing left to say.
-    feed.click_account_card(two_accounts["savings"].id)
+    # The filter narrows the table to one account; the column has nothing left to say.
+    feed.select_account(two_accounts["savings"].id)
     assert feed.heading() == "Lines for Zed Savings"
     assert not feed.has_account_column()
     assert feed.has_row(sav.id) and not feed.has_row(chq.id)
 
-    # Clicking the same card again shows every account.
-    feed.open_account_picker()
-    feed.click_account_card(two_accounts["savings"].id)
+    # Unticking it shows every account.
+    feed.toggle_account_filter(two_accounts["savings"].id)
     assert feed.heading() == "All accounts"
     assert feed.has_row(chq.id)
 
@@ -738,7 +731,7 @@ def test_adding_a_transaction_asks_for_its_account(requires_vite, authenticated_
     assert authenticated_page.get_by_text("Choose the account this transaction is in").is_visible()
     feed.close_modal()
 
-    feed.click_account_card(two_accounts["chequing"].id)
+    feed.select_account(two_accounts["chequing"].id)
     feed.click_add_transaction()
     # The modal presets the account in an effect after it opens: wait for it rather than read it once.
     expect(account_field).to_have_value("Zed Chequing")
@@ -842,7 +835,7 @@ def test_transfer_link_opens_the_other_leg_on_its_page(
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(chequing.id)
+    feed.select_account(chequing.id)
     authenticated_page.locator(f"[data-testid='transfer-link-{primary.id}']").click()
     authenticated_page.wait_for_selector(f"[data-testid='feed-row-{mirror.id}']", timeout=10_000)
 
@@ -944,7 +937,7 @@ def test_a_pending_plaid_row_is_marked_pending(requires_vite, authenticated_page
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(team.default_book)
-    feed.click_account_card(account.id)
+    feed.select_account(account.id)
     feed.wait_for_table()
 
     expect(authenticated_page.get_by_test_id(f"pending-badge-{pending.id}")).to_be_visible()
@@ -996,7 +989,7 @@ def test_category_picker_creates_an_account(requires_vite, authenticated_page, l
 
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(feed_fixture["account"].book)
-    feed.click_account_card(feed_fixture["account"].id)
+    feed.select_account(feed_fixture["account"].id)
     feed.wait_for_table()
     feed.open_row(row.id)
     expect(authenticated_page.locator("[data-testid='transaction-category']")).to_be_visible()
@@ -1034,7 +1027,7 @@ def test_uncategorized_row_shows_a_suggestion_to_confirm(
     known, unknown = suggestion_fixture["known"], suggestion_fixture["unknown"]
     feed = BankFeedPage(authenticated_page, live_server.url)
     feed.goto(suggestion_fixture["account"].book)
-    feed.click_account_card(suggestion_fixture["account"].id)
+    feed.select_account(suggestion_fixture["account"].id)
     feed.wait_for_table()
 
     expect(authenticated_page.get_by_test_id(f"suggested-category-{known.id}")).to_have_text("Zed Coffee")
@@ -1049,3 +1042,22 @@ def test_uncategorized_row_shows_a_suggestion_to_confirm(
 
     known.refresh_from_db()
     assert known.journal_entry.lines.filter(account=suggestion_fixture["coffee"]).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_nav_accounts_show_review_count_and_balance(requires_vite, authenticated_page, live_server, suggestion_fixture):
+    """The sidebar's Inbox popout carries each account's review count and balance, updated as rows are filed."""
+    account, known = suggestion_fixture["account"], suggestion_fixture["known"]
+    feed = BankFeedPage(authenticated_page, live_server.url)
+    feed.goto(account.book)
+    feed.wait_for_table()
+    feed.open_inbox_nav()
+    count, balance = feed.nav_account_count(account.id), feed.nav_account_balance(account.id)
+    expect(count).to_be_visible()
+    expect(count).to_contain_text("2")
+    expect(balance).to_have_text(currency(account.balance))
+
+    authenticated_page.get_by_test_id(f"confirm-category-{known.id}").click()
+    expect(count).to_contain_text("1")
+    feed.wait_for_saves()
+    expect(balance).to_have_text(currency(account.balance))
