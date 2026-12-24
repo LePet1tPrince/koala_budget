@@ -60,6 +60,7 @@ export default defineConfig({
         'home-net-worth-chart': path.resolve(__dirname, './assets/javascript/dashboard/home-net-worth-chart.js'),
         // The report pages' charts, each loaded from the reports API (apps/reports/api.py).
         'spending-report': path.resolve(__dirname, './assets/javascript/reports/spending-report.js'),
+        'spending-filter': path.resolve(__dirname, './assets/javascript/reports/SpendingFilter.jsx'),
         'net-worth-report': path.resolve(__dirname, './assets/javascript/reports/net-worth-report.js'),
         'net-worth-account-picker': path.resolve(__dirname, './assets/javascript/reports/NetWorthAccountPicker.jsx'),
         'audit-log': path.resolve(__dirname, './assets/javascript/audit/audit-log.js'),

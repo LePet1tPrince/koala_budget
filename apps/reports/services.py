@@ -23,13 +23,17 @@ class ReportService:
     def __init__(self, book):
         self.book = book
 
-    def get_income_statement_data(self, start_date, end_date, period=None):
+    def get_income_statement_data(self, start_date, end_date, period=None, hide_groups=(), hide_accounts=()):
         """
         Calculate income statement data (Income vs Expenses) for the given date range.
 
         When period is "month", "quarter", or "year", every item/group/total also carries
         a per-period breakdown aligned with the returned 'periods' list (first day of each
         period in the range), with matching human-readable 'period_labels'.
+
+        `hide_groups` / `hide_accounts` are ids of income and expense groups and
+        accounts to leave out: of the rows and of every total and net. Goal
+        spending is not filtered.
 
         Returns:
             dict: {
@@ -84,6 +88,11 @@ class ReportService:
         for line in journal_lines:
             account = line.account
             account_type = account.account_group.account_type
+
+            if account_type in (ACCOUNT_TYPE_INCOME, ACCOUNT_TYPE_EXPENSE) and (
+                account.pk in hide_accounts or account.account_group_id in hide_groups
+            ):
+                continue
 
             # Calculate the net impact of this journal line
             # For income: credits increase income

@@ -39,6 +39,8 @@ export interface ReportsSpendingRetrieveRequest {
     teamSlug: string;
     columns?: ReportsSpendingRetrieveColumnsEnum;
     endDate?: Date;
+    hideAccounts?: string;
+    hideGroups?: string;
     startDate?: Date;
 }
 
@@ -137,6 +139,14 @@ export class ReportsApi extends runtime.BaseAPI {
 
         if (requestParameters['endDate'] != null) {
             queryParameters['end_date'] = (requestParameters['endDate'] as any).toISOString().substring(0,10);
+        }
+
+        if (requestParameters['hideAccounts'] != null) {
+            queryParameters['hide_accounts'] = requestParameters['hideAccounts'];
+        }
+
+        if (requestParameters['hideGroups'] != null) {
+            queryParameters['hide_groups'] = requestParameters['hideGroups'];
         }
 
         if (requestParameters['startDate'] != null) {

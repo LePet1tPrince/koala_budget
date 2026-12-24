@@ -14,7 +14,13 @@ from decimal import Decimal
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
-from apps.accounts.models import ACCOUNT_TYPE_ASSET, ACCOUNT_TYPE_LIABILITY
+from apps.accounts.models import (
+    ACCOUNT_TYPE_ASSET,
+    ACCOUNT_TYPE_EXPENSE,
+    ACCOUNT_TYPE_INCOME,
+    ACCOUNT_TYPE_LIABILITY,
+    Account,
+)
 from apps.utils.months import add_months, months_between
 
 from .services import ReportService
@@ -72,10 +78,29 @@ def _pct(part, whole):
 # --- A. Income & Spending ---------------------------------------------------------
 
 
-def spending_report(book, start_date, end_date, period=None):
+def spending_filter_options(book):
+    """Every income and expense account, under its group, in chart-of-accounts order: what the report can hide."""
+    accounts = (
+        Account.objects.filter(book=book, account_group__account_type__in=(ACCOUNT_TYPE_INCOME, ACCOUNT_TYPE_EXPENSE))
+        .select_related("account_group")
+        .order_by("account_group__sort_order", "account_group__name", "account_group_id", "sort_order", "name")
+    )
+    groups = {}
+    for account in accounts:
+        group = account.account_group
+        entry = groups.setdefault(
+            group.pk, {"id": group.pk, "name": group.name, "type": group.account_type, "accounts": []}
+        )
+        entry["accounts"].append(account)
+    return list(groups.values())
+
+
+def spending_report(book, start_date, end_date, period=None, hide_groups=(), hide_accounts=()):
     """`period` buckets the statement columns and the chart; default `bucket_for` the range."""
     period = period or bucket_for(start_date, end_date)
-    data = ReportService(book).get_income_statement_data(start_date, end_date, period=period)
+    data = ReportService(book).get_income_statement_data(
+        start_date, end_date, period=period, hide_groups=hide_groups, hide_accounts=hide_accounts
+    )
     goal_spending = data["goal_spending"]
     num_months = months_between(start_date, end_date) + 1
 
@@ -94,6 +119,11 @@ def spending_report(book, start_date, end_date, period=None):
         "data": data,
         "period": period,
         "stats": stats,
+        "filters": {
+            "hidden_group_ids": sorted(hide_groups),
+            "hidden_account_ids": sorted(hide_accounts),
+            "groups": spending_filter_options(book),
+        },
         "has_activity": bool(data["income"] or data["expenses"] or goal_spending["items"]),
     }
 

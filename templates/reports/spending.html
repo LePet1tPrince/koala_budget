@@ -23,12 +23,19 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <div id="date-range-picker" data-start-date="{{ start_date|date:'Y-m-d' }}" data-end-date="{{ end_date|date:'Y-m-d' }}" data-all-time-start="{% first_entry_date request.book %}"></div>
+      <div id="spending-filter"></div>
       <a href="{% url 'reports:export_income_statement' request.team.slug request.book.slug %}?{{ export_qs }}" class="btn btn-outline btn-sm" data-testid="export-csv-btn">
         {% icon "download" class="inline-block shrink-0 w-4 h-4 mr-2" %}
         {% translate "Export CSV" %}
       </a>
     </div>
   </div>
+
+  {% if num_hidden %}
+  <div class="alert alert-info alert-soft mb-4 py-2 text-sm" data-testid="spending-filtered">
+    {% translate "Filtered: hidden groups and accounts are left out of every figure on this page." %}
+  </div>
+  {% endif %}
 
   <div class="stats stats-vertical sm:stats-horizontal border border-base-300 w-full mb-4" data-testid="spending-summary">
     <div class="stat py-3">
@@ -175,9 +182,10 @@
 {% block page_js %}
 {% vite_react_refresh %}
 {% vite_asset 'assets/javascript/reports/ReportsDateRangePicker.jsx' %}
-{% if has_activity %}
-{% comment %}Both charts draw from the embedded `GET …/reports/api/spending/` body for this page's range (spending-report.js).{% endcomment %}
+{% comment %}The filter and both charts read the embedded `GET …/reports/api/spending/` body for this page.{% endcomment %}
 {{ report_json|json_script:'spending-report-data' }}
+{% vite_asset 'assets/javascript/reports/SpendingFilter.jsx' %}
+{% if has_activity %}
 {% vite_asset 'assets/javascript/reports/spending-report.js' %}
 {% endif %}
 {% endblock %}

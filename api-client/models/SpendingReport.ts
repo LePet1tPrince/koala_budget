@@ -48,6 +48,13 @@ import {
     SpendingColumnsToJSON,
     SpendingColumnsToJSONTyped,
 } from './SpendingColumns';
+import type { SpendingFilters } from './SpendingFilters';
+import {
+    SpendingFiltersFromJSON,
+    SpendingFiltersFromJSONTyped,
+    SpendingFiltersToJSON,
+    SpendingFiltersToJSONTyped,
+} from './SpendingFilters';
 import type { SpendingGoalSection } from './SpendingGoalSection';
 import {
     SpendingGoalSectionFromJSON,
@@ -104,6 +111,12 @@ export interface SpendingReport {
      * @memberof SpendingReport
      */
     hasActivity: boolean;
+    /**
+     * 
+     * @type {SpendingFilters}
+     * @memberof SpendingReport
+     */
+    filters: SpendingFilters;
     /**
      * 
      * @type {SpendingStats}
@@ -166,6 +179,7 @@ export function instanceOfSpendingReport(value: object): value is SpendingReport
     if (!('columns' in value) || value['columns'] === undefined) return false;
     if (!('periods' in value) || value['periods'] === undefined) return false;
     if (!('hasActivity' in value) || value['hasActivity'] === undefined) return false;
+    if (!('filters' in value) || value['filters'] === undefined) return false;
     if (!('stats' in value) || value['stats'] === undefined) return false;
     if (!('income' in value) || value['income'] === undefined) return false;
     if (!('expenses' in value) || value['expenses'] === undefined) return false;
@@ -193,6 +207,7 @@ export function SpendingReportFromJSONTyped(json: any, ignoreDiscriminator: bool
         'columns': SpendingColumnsFromJSON(json['columns']),
         'periods': ((json['periods'] as Array<any>).map(ReportPeriodFromJSON)),
         'hasActivity': json['has_activity'],
+        'filters': SpendingFiltersFromJSON(json['filters']),
         'stats': SpendingStatsFromJSON(json['stats']),
         'income': SpendingSectionFromJSON(json['income']),
         'expenses': SpendingSectionFromJSON(json['expenses']),
@@ -221,6 +236,7 @@ export function SpendingReportFromJSONTyped(json: any, ignoreDiscriminator: bool
         'columns': SpendingColumnsToJSON(value['columns']),
         'periods': ((value['periods'] as Array<any>).map(ReportPeriodToJSON)),
         'has_activity': value['hasActivity'],
+        'filters': SpendingFiltersToJSON(value['filters']),
         'stats': SpendingStatsToJSON(value['stats']),
         'income': SpendingSectionToJSON(value['income']),
         'expenses': SpendingSectionToJSON(value['expenses']),
